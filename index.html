@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emberfall</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section id="title" class="screen">
+    <h1>Emberfall</h1>
+    <p>The Emberwild Saga</p>
+    <button type="button" data-act="new-game">New Game</button>
+    <button type="button" data-act="continue">Continue</button>
+    <button type="button" data-act="load">Load</button>
+    <button type="button" data-act="library">Library</button>
+    <button type="button" data-act="help">How to Play</button>
+  </section>
+
+  <section id="chooser" class="screen" hidden>
+    <div id="tabs"></div>
+    <div id="cards"></div>
+    <button type="button" data-act="back">Back</button>
+    <button type="button" data-act="assemble">Assemble the Company</button>
+  </section>
+
+  <section id="assembly" class="screen" hidden>
+    <div id="waiting"></div>
+    <div id="company"></div>
+    <button type="button" data-act="back">Back</button>
+    <button type="button" data-act="import-heroes">Import Heroes</button>
+    <button type="button" data-act="begin">Begin</button>
+  </section>
+
+  <section id="library" class="screen" hidden>
+    <div id="packs"></div>
+    <button type="button" data-act="import">Import</button>
+    <button type="button" data-act="back">Back</button>
+  </section>
+
+  <section id="game" class="screen" hidden>
+    <header id="hud"></header>
+    <div id="stage">
+      <canvas id="view3d" width="960" height="600"></canvas>
+      <canvas id="overCanvas" width="960" height="600" hidden></canvas>
+      <canvas id="combatCanvas" width="960" height="600" hidden></canvas>
+    </div>
+    <div id="cmdbar"></div>
+    <div id="log"></div>
+    <canvas id="minimap" width="250" height="210"></canvas>
+  </section>
+
+  <div id="dialog" hidden></div>
+
+  <script src="js/kit/core-data.js"></script>
+  <script src="js/kit/spell-data.js"></script>
+  <script src="js/kit/exchange-check.js"></script>
+  <script src="js/kit/exchange.js"></script>
+  <script src="js/kit/saga.js"></script>
+  <script src="js/dialog.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

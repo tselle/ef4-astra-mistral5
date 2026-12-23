@@ -1,0 +1,177 @@
+[hidden] { display: none !important; }
+
+:root {
+  color-scheme: dark;
+  --background: #0d0e13;
+  --panel: #171922;
+  --panel-light: #1f222d;
+  --text: #e9e2cf;
+  --quiet: #a89f8a;
+  --gold: #e3b54a;
+  --button: #c8502c;
+  --good: #7fb069;
+  --bad: #d9584a;
+  --magic: #b9a5e2;
+}
+
+* { box-sizing: border-box; }
+html, body { width: 100%; max-width: 100%; margin: 0; overflow-x: hidden; }
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--text);
+  font-family: Georgia, 'Palatino Linotype', serif;
+  line-height: 1.4;
+}
+button, input, textarea, select { max-width: 100%; font: inherit; }
+button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #e09a72;
+  border-radius: 4px;
+  background: var(--button);
+  color: var(--text);
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+button:hover:not(:disabled) { border-color: var(--gold); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button:disabled, button[disabled] { opacity: 0.45; cursor: not-allowed; }
+canvas { max-width: 100%; }
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+}
+#title { align-items: center; justify-content: center; text-align: center; }
+#title h1 { margin: 0; color: var(--gold); font-size: clamp(3rem, 12vw, 6rem); line-height: 1; }
+#title p { margin: 0; color: var(--quiet); font-size: 1.25rem; }
+#title button { width: min(280px, 100%); }
+#chooser, #assembly, #library { align-items: stretch; }
+#tabs, #cards, #waiting, #company, #packs, #cmdbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+#cards { flex: 1; align-content: flex-start; }
+#cards > button { flex: 1 1 240px; text-align: left; }
+#waiting, #company, #packs { align-content: flex-start; }
+#waiting > *, #company > *, #packs > * { min-width: 0; max-width: 100%; }
+
+#game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 250px);
+  grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 30%);
+  grid-template-areas:
+    'hud hud'
+    'stage stage'
+    'cmdbar cmdbar'
+    'log minimap';
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+}
+#hud {
+  grid-area: hud;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  color: var(--quiet);
+}
+#stage {
+  grid-area: stage;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+#stage canvas {
+  grid-area: 1 / 1;
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+}
+#cmdbar { grid-area: cmdbar; align-items: center; }
+#cmdbar button { flex: 0 1 auto; }
+#log {
+  grid-area: log;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+  border: 1px solid var(--panel-light);
+}
+#log .good, .good { color: var(--good); }
+#log .bad, .bad { color: var(--bad); }
+#log .magic, .magic { color: var(--magic); }
+.quiet { color: var(--quiet); }
+#minimap {
+  grid-area: minimap;
+  display: block;
+  justify-self: end;
+  align-self: start;
+  width: 100%;
+  max-width: 250px;
+  height: auto;
+  max-height: 100%;
+  background: var(--panel);
+  border: 1px solid var(--panel-light);
+}
+
+#dialog {
+  position: fixed;
+  z-index: 1000;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(100% - 32px);
+  max-width: 640px;
+  max-height: 80vh;
+  max-height: 80dvh;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  box-shadow: 0 12px 40px #000;
+}
+#dialog > * { max-width: 100%; }
+#dialog h2 { margin: 0 0 12px; color: var(--gold); }
+#dialog p { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dialog-actions button { flex: 0 1 auto; }
+
+@media (max-height: 500px) {
+  #title { gap: 8px; padding: 12px; }
+  #title h1 { font-size: clamp(2.5rem, 10vw, 4rem); }
+  #title p { font-size: 1rem; }
+}
