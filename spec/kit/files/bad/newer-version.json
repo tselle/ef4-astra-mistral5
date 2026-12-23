@@ -1,0 +1,31 @@
+{
+  "format": "emberfall-exchange",
+  "formatVersion": 2,
+  "kind": "heroes",
+  "madeBy": "Emberfall kit",
+  "heroes": [
+    {
+      "uid": "kit-aldric-0001",
+      "name": "Aldric Thorne",
+      "race": "human",
+      "cls": "F",
+      "align": "NG",
+      "color": "#3f6fb5",
+      "str": 17,
+      "strx": 0,
+      "dex": 13,
+      "con": 16,
+      "int": 10,
+      "wis": 11,
+      "cha": 13,
+      "spec": "longsword",
+      "lvl": 1,
+      "xp": 0,
+      "maxhp": 12,
+      "eq": { "melee": "longsword", "armor": "chain", "shield": "shield" },
+      "inv": [ "dagger" ],
+      "book": [],
+      "prep": {}
+    }
+  ]
+}

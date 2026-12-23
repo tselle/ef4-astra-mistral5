@@ -1,0 +1,13 @@
+{
+  "format": "emberfall-exchange",
+  "formatVersion": 1,
+  "kind": "heroes",
+  "madeBy": "Emberfall kit",
+  "heroes": [
+    {
+      "uid": "kit-aldric-0001",
+      "name": "Aldric Thorne",
+      "race": "human",
+      "cls": "F",
+      "align": "NG",
+      "c

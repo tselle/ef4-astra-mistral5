@@ -1,0 +1,247 @@
+{
+  "format": "emberfall-exchange",
+  "formatVersion": 1,
+  "kind": "campaign",
+  "id": "toll-house",
+  "version": "1.0.0",
+  "title": "The Toll-House",
+  "author": "Emberfall kit",
+  "blurb": "One bridge, one cellar, one evening. A small campaign that uses every part of the format.",
+  "order": [ "tollhouse" ],
+  "modules": {
+    "tollhouse": {
+      "code": "TH",
+      "name": "The Toll-House at Penny Cross",
+      "lvl": 1,
+      "levels": [ 1, 2 ],
+      "diff": 1,
+      "size": "Short",
+      "length": "Under an hour",
+      "hub": "penny_cross",
+      "maps": [ "penny_cross", "toll_cellar", "toll_vale" ],
+      "gold": 50,
+      "next": null,
+      "quests": [ "toll_keeper" ],
+      "side": [ "toll_ledger" ],
+      "final": "toll_keeper",
+      "names": {
+        "place": "Penny Cross",
+        "giver": "Reeve Maud",
+        "trainer": "Corporal Dunn",
+        "inn": "The Paid Bridge",
+        "store": "Dunn’s Sundries",
+        "hall": "The Reeve’s Room",
+        "training": "The Drill Yard"
+      },
+      "rumors": [
+        "Old Harl kept the toll forty years. He never let a cart pass for nothing, and dying has not changed his mind.",
+        "There is a dry spot in the toll-house cellar where no wall should be dry.",
+        "Bones do not mind a blade. Bring something heavy."
+      ],
+      "blurb": "The toll-keeper of Penny Cross died in the spring. The tolls are still being collected.",
+      "intro": "A bridge, an inn and a dozen doors shut early. Reeve Maud has a lamp in her window and a jar of pennies nobody will touch.",
+      "hint": "The Reeve’s Room is the door on the west side of the green. The toll-house stair is at the north end.",
+      "victory": "The bridge is free for a week, by order. On the eighth day Reeve Maud hangs out the toll board again, but the hand that takes the penny is warm.",
+      "lose": "By morning there are six more pennies in the jar."
+    }
+  },
+  "maps": {
+    "penny_cross": {
+      "name": "Penny Cross",
+      "outdoor": true,
+      "safe": true,
+      "wall": "palisade",
+      "floor": "dirt",
+      "arena": "street",
+      "start": { "x": 0, "y": 0, "dir": 0 },
+      "grid": [
+        "#############",
+        "#,HHH,>,BBB,#",
+        "#,HHH,.,BBB,#",
+        "#,H1H,.,B2B,#",
+        "#...........#",
+        "#,,,,.F.,,,,#",
+        "#...........#",
+        "#,BBB,.,HHH,#",
+        "#,B3B,.,H4H,#",
+        "#...........#",
+        "######G######"
+      ],
+      "locs": { "1": "hall", "2": "inn", "3": "store", "4": "training" },
+      "stairs": { ">": [ "toll_cellar", 7, 2, 2 ] },
+      "exit": [ "toll_vale", 5, 1 ],
+      "ev": {}
+    },
+    "toll_cellar": {
+      "name": "The Toll-House Cellar",
+      "wall": "stone",
+      "floor": "flag",
+      "arena": "dungeon",
+      "lvl": 1,
+      "grid": [
+        "###############",
+        "#...#.....#...#",
+        "#.a.D..<..D.b.#",
+        "#...#.....#...#",
+        "######.########",
+        "#.....c.......#",
+        "#.###########D#",
+        "#.#...S...#...#",
+        "#.#.e.#.f.L.d.#",
+        "#g#...#...#...#",
+        "###############"
+      ],
+      "stairs": { "<": [ "penny_cross", 6, 2, 2 ] },
+      "keyItem": "toll_key",
+      "lockText": "An iron door with a slot in it, just wide enough for a penny.",
+      "traps": { "1,7": "dart" },
+      "wander": { "p": 0.01, "table": [ { "w": 3, "mons": [ [ "toll_rat", "1d3" ] ] }, { "w": 1, "mons": [ [ "squatter", 1 ] ] } ] },
+      "ev": {
+        "a": { "t": "enc", "mons": [ [ "toll_rat", "1d3+1" ] ], "text": "Something has been at the candle stubs. Several somethings, and they are still hungry." },
+        "b": { "t": "enc", "mons": [ [ "squatter", "1d2+1" ] ], "gold": 12, "items": [ "toll_key" ], "text": "Two bedrolls and a cold pot. “Private cellar,” says a man with a cudgel. He does not sound sure of it." },
+        "c": { "t": "text", "text": "Pennies have been laid along the passage, edge to edge, in a perfectly straight line. They lead to the door at the east end." },
+        "d": { "t": "chest", "gold": 20, "items": [ "toll_book", "p_heal" ], "trap": "dart", "quest": "toll_ledger", "prop": "chest", "text": "The toll-keeper’s strongbox. Every page of the book inside is ruled by hand." },
+        "e": { "t": "chest", "gold": 35, "items": [ "pennywise", "scroll:sleep" ], "prop": "chest", "text": "A dry little room behind the wall, a stool, a jug, and a sword wrapped in a clean cloth." },
+        "f": { "t": "enc", "mons": [ [ "harl", 1 ], [ "toll_bones", "1d2+1" ] ], "gold": 45, "items": [ "p_heal" ], "quest": "toll_keeper", "text": "He sits at the counting table in his good coat, what is left of him. A finger bone taps the wood. He is waiting for you to pay." },
+        "g": { "t": "chest", "gold": 6, "items": [ "p_antivenom" ], "prop": "sacks", "text": "A sack of bent pennies, and something useful under it." }
+      }
+    },
+    "toll_vale": {
+      "name": "Penny Vale",
+      "overland": true,
+      "colors": "vale",
+      "encRate": 0.8,
+      "grid": [
+        "^^^^^^^^^^^^",
+        "^nn..H..TT^^",
+        "^n...=..TTT^",
+        "^.W..=...TT^",
+        "^....==..T.^",
+        "~~~~~~+~~~~~",
+        "^%%...==..n^",
+        "^%%....=.C.^",
+        "^^n....=..n^",
+        "^^^^^^^R^^^^"
+      ],
+      "sites": {
+        "H": { "name": "Penny Cross", "icon": "village", "home": true, "text": "A bridge, an inn and a dozen roofs." },
+        "W": { "name": "The Wishing Stone", "icon": "menhir", "holy": true, "xp": 25, "text": "People have pushed pennies into every crack of it. The stone is warm." },
+        "C": { "name": "Squatters’ Camp", "icon": "camp", "fight": { "mons": [ [ "squatter", "1d3+1" ] ], "arena": "forest", "gold": 25, "items": [ "p_heal" ], "text": "A wet fire and a stolen cart. They have been waiting for the toll-house to go quiet.", "scout": "Three, perhaps four, and only one of them awake." }, "after": "The fire is out and the cart is gone." },
+        "R": { "name": "South Road", "icon": "road", "road": true, "text": "The road goes on to places with bigger bridges." }
+      },
+      "enc": {
+        ".": [ { "w": 3, "mons": [ [ "toll_rat", "1d4+1" ] ] }, { "w": 2, "mons": [ [ "squatter", "1d2" ] ], "toll": true } ],
+        "T": [ { "w": 3, "mons": [ [ "toll_rat", "1d4+2" ] ] } ],
+        "=": [ { "w": 2, "mons": [ [ "squatter", "1d2+1" ] ], "toll": true } ]
+      }
+    }
+  },
+  "quests": {
+    "toll_keeper": {
+      "name": "Paid in Full",
+      "goal": "Lay Harl the toll-keeper to rest in the cellar of the toll-house.",
+      "lead": "The stair is at the north end of the green. The iron door is locked; the squatters may have found the key.",
+      "offer": "Harl was a hard man but he was our hard man. Now folk find a penny gone from their purse every morning, and a cold hand mark on the door. Put him to bed, would you? Properly, this time.",
+      "done": "I will see he has a stone. He would want it noted that he never took a penny over.",
+      "gold": 100,
+      "xp": 600
+    },
+    "toll_ledger": {
+      "name": "The Ruled Book",
+      "side": true,
+      "goal": "Bring Harl’s toll book to Reeve Maud.",
+      "lead": "He kept it in his strongbox, east end of the cellar.",
+      "offer": "And if you see his book, I would like it. Forty years of who crossed, and when, and what for. That is the only history this place has.",
+      "done": "Look at that hand. Not one blot in forty years.",
+      "needItem": "toll_book",
+      "gold": 40,
+      "xp": 200
+    }
+  },
+  "defs": {
+    "items": {
+      "toll_key": { "name": "Penny-Slot Key", "t": "q", "price": 0, "desc": "Flat, square and worn bright." },
+      "toll_book": { "name": "Harl’s Toll Book", "t": "q", "price": 0, "desc": "Forty years of crossings." },
+      "pennywise": {
+        "name": "Pennywise",
+        "t": "w",
+        "price": 800,
+        "base": "shortsword",
+        "dmg": "1d6",
+        "dmgL": "1d8",
+        "speed": 3,
+        "bonus": 1,
+        "desc": "A short sword +1 with a penny set in the pommel. It is always face up."
+      }
+    },
+    "monsters": {
+      "toll_rat": {
+        "name": "Cellar Rat",
+        "hd": 0.5,
+        "hp": "1d4",
+        "ac": 7,
+        "mv": 12,
+        "thac0": 20,
+        "atk": [ "1d3" ],
+        "size": "S",
+        "ml": 6,
+        "xp": 7,
+        "gold": 0,
+        "tags": [ "animal", "vermin" ],
+        "lore": "The size of a boot and with much the same manners.",
+        "fig": { "shape": "quadruped", "like": "rat", "tall": 1.1, "colors": { "main": "#5a4a3c" } }
+      },
+      "squatter": {
+        "name": "Squatter",
+        "hd": 1,
+        "hp": "1d8",
+        "ac": 8,
+        "mv": 12,
+        "thac0": 20,
+        "atk": [ "1d6" ],
+        "size": "M",
+        "ml": 9,
+        "xp": 15,
+        "gold": "2d6",
+        "tags": [ "human" ],
+        "lore": "Out of work, out of luck, and into your cellar.",
+        "fig": { "shape": "humanoid", "tall": 5.8, "colors": { "main": "#c79a75", "second": "#5b4a35" }, "gear": [ "club", "rags" ] }
+      },
+      "toll_bones": {
+        "name": "Toll Bones",
+        "hd": 1,
+        "hp": "1d8",
+        "ac": 7,
+        "mv": 12,
+        "thac0": 19,
+        "atk": [ "1d6" ],
+        "size": "M",
+        "ml": 20,
+        "xp": 65,
+        "gold": 0,
+        "tags": [ "undead" ],
+        "traits": { "undead": 1, "half": "blunt", "immune": [ "sleep", "charm", "hold", "poison", "cold", "death" ] },
+        "lore": "Travelers who came up a penny short. An edge slides off them; a mace does not.",
+        "fig": { "shape": "humanoid", "like": "skeleton", "tall": 5.7, "colors": { "main": "#d8d0b8", "second": "#4a4238" }, "gear": [ "shortsword" ] }
+      },
+      "harl": {
+        "name": "Harl the Toll-Keeper",
+        "hd": 3,
+        "hp": 20,
+        "ac": 5,
+        "mv": 9,
+        "thac0": 17,
+        "atk": [ "1d8" ],
+        "size": "M",
+        "ml": 20,
+        "xp": 175,
+        "gold": "4d10",
+        "leader": true,
+        "tags": [ "undead" ],
+        "traits": { "undead": 2, "immune": [ "sleep", "charm", "hold", "poison", "cold", "death" ], "fear": true },
+        "lore": "Forty years at the bridge. He does not know how to stop.",
+        "fig": { "shape": "humanoid", "like": "zombie", "tall": 6.1, "colors": { "main": "#9aa08c", "second": "#3a3226" }, "gear": [ "mace", "coat", "hat" ], "marks": [ "a penny on each eye" ] }
+      }
+    }
+  }
+}

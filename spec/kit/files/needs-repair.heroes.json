@@ -1,0 +1,31 @@
+{
+  "format": "emberfall-exchange",
+  "formatVersion": 1,
+  "kind": "heroes",
+  "defs": { "items": { "brass_token": { "name": "Brass Token", "t": "q", "price": 0 } } },
+  "heroes": [
+    {
+      "uid": "repair-0001",
+      "name": "Aldric Thorne",
+      "race": "human",
+      "cls": "F",
+      "align": "NG",
+      "color": "#3f6fb5",
+      "str": 17,
+      "strx": 0,
+      "dex": 13,
+      "con": 16,
+      "int": 10,
+      "wis": 11,
+      "cha": 13,
+      "spec": "longsword",
+      "lvl": 3,
+      "xp": 90,
+      "maxhp": 300,
+      "eq": { "melee": "twohander", "armor": "chain", "shield": "shield" },
+      "inv": [ "dagger", "brass_token" ],
+      "book": [],
+      "prep": {}
+    }
+  ]
+}

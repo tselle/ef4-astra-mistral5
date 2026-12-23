@@ -1,0 +1,52 @@
+{
+  "format": "emberfall-exchange",
+  "formatVersion": 1,
+  "kind": "heroes",
+  "madeBy": "<script>alert(1)</script>",
+  "heroes": [
+    {
+      "uid": "odd-0001",
+      "name": "<b>Bold</b> <img src=x>",
+      "race": "halfling",
+      "cls": "T",
+      "align": "CN",
+      "color": "#8a5a3a",
+      "str": 12,
+      "strx": 0,
+      "dex": 18,
+      "con": 14,
+      "int": 13,
+      "wis": 10,
+      "cha": 14,
+      "lvl": 1,
+      "xp": 0,
+      "maxhp": 6,
+      "eq": { "melee": "shortsword", "missile": "sling", "armor": "leather" },
+      "inv": [ "dagger" ],
+      "book": [],
+      "prep": {}
+    },
+    {
+      "uid": "odd-0002",
+      "name": "Zoë “Sparks” O’Neil 🔥",
+      "race": "elf",
+      "cls": "M",
+      "align": "NG",
+      "color": "#7a4fa8",
+      "str": 9,
+      "strx": 0,
+      "dex": 17,
+      "con": 13,
+      "int": 18,
+      "wis": 12,
+      "cha": 14,
+      "lvl": 1,
+      "xp": 0,
+      "maxhp": 4,
+      "eq": { "melee": "staff", "missile": "dart" },
+      "inv": [ "scroll:magicmissile" ],
+      "book": [ "magicmissile", "sleep", "armor", "burninghands", "shield" ],
+      "prep": {}
+    }
+  ]
+}
