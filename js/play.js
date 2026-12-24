@@ -432,7 +432,14 @@ const Play = (() => {
   }
 
   function siteText(place) {
-    const finished = !!(G.flags && G.flags[siteKey(place.letter)]);
+    let finished = !!(G.flags && G.flags[siteKey(place.letter)]);
+    const ref = place && place.reveal;
+    if (Array.isArray(ref) && ref.length >= 2) {
+      const id = String(ref[0]), letter = String(ref[1]);
+      const target = WORLD.maps[id], revealed = target && target.sites && target.sites[letter];
+      /* Marking a map does not finish a fight at the place it reveals. */
+      if (revealed && revealed.fight) finished = !!(G.flags && G.flags['site:' + id + ':' + letter]);
+    }
     const original = place.text || (place.fight && place.fight.text) || (place.cache && place.cache.text) || '';
     if (finished && place.after) return place.after;
     if (place.heal && !healAvailable(place) && place.done) return place.done;
