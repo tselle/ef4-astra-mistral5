@@ -352,6 +352,186 @@ const Play = (() => {
     return 'You find something here.';
   }
 
+  function eventFor(result) {
+    const m = World.map(), base = result || {}, events = m && m.ev;
+    const event = events && own(events, base.letter) ? events[base.letter] : base;
+    return Object.assign({}, base, event);
+  }
+
+  function itemName(ref) {
+    const definition = item(ref);
+    return definition && definition.name ? definition.name : String(ref);
+  }
+
+  function groundAt() {
+    const byMap = G && G.ground && G.ground[G.map];
+    const list = byMap && byMap[G.x + ',' + G.y];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function rewardText(got, empty) {
+    const reward = got || {}, gold = num(reward.gold), items = Array.isArray(reward.items) ? reward.items : [];
+    if (!gold && !items.length) return empty;
+    const parts = [gold + ' gold.'];
+    for (const entry of items) {
+      const name = entry && entry.name ? entry.name : itemName(entry && entry.ref);
+      const to = entry && entry.to ? entry.to : 'the ground';
+      if (to === 'the ground') parts.push(name + ' remains on the ground.');
+      else parts.push(to + ' takes ' + name + '.');
+    }
+    return parts.join(' ');
+  }
+
+  function hurtLines(hurt, trap) {
+    const list = Array.isArray(hurt) ? hurt : [], lines = [];
+    for (const entry of list) {
+      const name = entry && entry.name ? entry.name : 'Someone';
+      const amount = num(entry && entry.n);
+      lines.push(name + ' takes ' + amount + ' damage from the ' + (trap || 'trap') + '.');
+    }
+    return lines;
+  }
+
+  function lockButtons(result) {
+    const m = World.map(), able = Game.able(), buttons = [];
+    if (m && m.keyItem && Game.has(m.keyItem)) buttons.push(['Use the key', 'key']);
+    let picker = null, best = -Infinity;
+    for (const hero of able) {
+      if (hero.cls !== 'T') continue;
+      const skills = Rules.sheet(hero).skills;
+      if (!skills || typeof skills.ol !== 'number' || skills.ol <= 0) continue;
+      if (skills.ol > best) {
+        picker = hero;
+        best = skills.ol;
+      }
+    }
+    if (picker) {
+      const flag = 'pick:' + G.map + ':' + result.x + ',' + result.y + ':' + picker.id + ':' + picker.lvl;
+      if (!(G.flags && G.flags[flag])) buttons.push(['Pick the lock', 'pick']);
+    }
+    const canForce = able.some(hero => {
+      const force = Rules.sheet(hero).force;
+      return typeof force === 'number' && force > 0;
+    });
+    if (canForce) buttons.push(['Force it', 'force']);
+    buttons.push(['Leave', 'leave']);
+    return buttons;
+  }
+
+  async function showDefeat() {
+    const mod = Adventure.module();
+    const text = mod && mod.lose ? mod.lose : 'The company can go no farther.';
+    Game.say(text, 'bad');
+    const choice = await Dialog.ask('Defeat', text, [['Load', 'load'], ['Title', 'title']]);
+    if (choice === 'load' || choice === 'Load') {
+      if (typeof Screens !== 'undefined' && typeof Screens.saves === 'function') await Screens.saves('load');
+      else await loadLatest();
+    } else if (choice === 'title' || choice === 'Title') Screens.title();
+    else Game.say('The company has fallen.', 'bad');
+  }
+
+  async function defeatWithBusy() {
+    if (!G || dialogOpen()) return null;
+    stopHold();
+    api.busy = true;
+    try {
+      api.refresh();
+      await showDefeat();
+    } catch (error) {
+      Game.say('The defeat dialog could not be shown.', 'bad');
+    } finally {
+      api.busy = false;
+      api.refresh();
+    }
+    return null;
+  }
+
+  async function openChest(result) {
+    const event = eventFor(result);
+    const choice = await Dialog.ask('Chest', event.text || describeResult(result), [
+      ['Open', 'open'], ['Leave it', 'leave']
+    ]);
+    const opening = choice === 'open' || choice === 'Open' || choice === 'yes' || choice === true;
+    if (!opening) {
+      Game.say('You leave the chest.');
+      return;
+    }
+    const got = Adventure.open(result.letter) || { ok: false, why: 'The chest cannot be opened.' };
+    if (got.ok === false) {
+      const why = got.why || (got.guard ? 'Its guard is still standing.' : 'The chest cannot be opened.');
+      Game.say(why, 'bad');
+      return;
+    }
+    const reward = rewardText(got, 'The chest is empty.');
+    const kind = num(got.gold) > 0 || (Array.isArray(got.items) && got.items.length) ? 'good' : '';
+    Game.say(reward, kind);
+    const hurt = hurtLines(got.hurt, event.trap);
+    for (const line of hurt) Game.say(line, 'bad');
+    Game.save('auto');
+    await Dialog.tell('Chest', [reward].concat(hurt).join(' '));
+    if (G && !Game.able().length) await showDefeat();
+  }
+
+  async function readEvent(result) {
+    const event = eventFor(result);
+    await Dialog.tell('Event', event.text || describeResult(result));
+    const got = Adventure.collect(result.letter) || { gold: 0, items: [] };
+    const reward = rewardText(got, 'Nothing was hidden here.');
+    const kind = num(got.gold) > 0 || (Array.isArray(got.items) && got.items.length) ? 'good' : '';
+    Game.say(reward, kind);
+    Game.save('auto');
+  }
+
+  async function openLocked(result) {
+    const m = World.map(), original = result.text || (m && m.lockText) || describeResult(result);
+    let text = original;
+    while (G && World.at(result.x, result.y) === 'L') {
+      const choice = await Dialog.ask('Locked door', text, lockButtons(result));
+      const how = choice === 'Use the key' ? 'key' : choice === 'Pick the lock' ? 'pick' :
+        choice === 'Force it' ? 'force' : choice;
+      if (!choice || choice === 'leave' || !['key', 'pick', 'force'].includes(how)) {
+        Game.say('You leave the door locked.');
+        return;
+      }
+      const answer = World.unlock(result.x, result.y, how) || { ok: false, why: 'The door does not open.' };
+      const why = answer.why || (answer.ok ? 'The door opens.' : 'The door does not open.');
+      Game.say(why, answer.ok ? 'good' : 'bad');
+      if (answer.ok) return;
+      text = original + ' ' + why;
+      if (!Game.able().length) {
+        await showDefeat();
+        return;
+      }
+    }
+  }
+
+  async function takeGround(result) {
+    const ground = groundAt();
+    if (!ground.length) {
+      Game.say(describeResult(result));
+      return;
+    }
+    const names = ground.map(ref => itemName(ref)), text = 'On the ground: ' + names.join(', ') + '.';
+    Game.say(text);
+    stopHold();
+    const choice = await Dialog.ask('Ground', text, [['Take', 'take'], ['Leave', 'leave']]);
+    const takeItems = choice === 'take' || choice === 'Take' || choice === 'yes' || choice === true;
+    if (!takeItems) {
+      Game.say('You leave the items on the ground.');
+      return;
+    }
+    const byMap = G.ground && G.ground[G.map], key = G.x + ',' + G.y;
+    const taking = Array.isArray(byMap && byMap[key]) ? byMap[key].slice() : ground.slice();
+    if (byMap) byMap[key] = [];
+    const lines = [];
+    for (const ref of taking) {
+      const to = Game.give(ref) || 'the ground', name = itemName(ref);
+      lines.push(to === 'the ground' ? name + ' remains on the ground.' : to + ' takes ' + name + '.');
+    }
+    for (const line of lines) Game.say(line);
+    if (!lines.length) Game.say('Nothing was taken.');
+  }
+
   async function happen(result) {
     if (!result || !G) return;
     if (result.type === 'wall') {
@@ -394,7 +574,27 @@ const Play = (() => {
       }
       return;
     }
-    Game.say(describeResult(result));
+    api.busy = true;
+    try {
+      api.refresh();
+      if (!Game.able().length) {
+        await showDefeat();
+        return;
+      }
+      if (result.type === 'chest') await openChest(result);
+      else if (result.type === 'text') await readEvent(result);
+      else if (result.type === 'trap') {
+        const hurt = Adventure.spring(result.trap), lines = hurtLines(hurt, result.trap);
+        if (lines.length) for (const line of lines) Game.say(line, 'bad');
+        else Game.say('The ' + result.trap + ' trap springs, but nobody is hurt.', 'good');
+        if (G && !Game.able().length) await showDefeat();
+      } else if (result.type === 'locked') await openLocked(result);
+      else if (result.type === 'step') await takeGround(result);
+      else Game.say(describeResult(result));
+    } finally {
+      api.busy = false;
+      api.refresh();
+    }
   }
 
   function afterMove(way) {
@@ -421,6 +621,11 @@ const Play = (() => {
 
   function search() {
     stopHold();
+    if (!G) return [];
+    if (!Game.able().length) {
+      defeatWithBusy();
+      return [];
+    }
     const found = World.search();
     if (Array.isArray(found) && found.length) Game.say('You find a hidden door.', 'good');
     else Game.say('Ten minutes pass. Nothing.');
@@ -430,14 +635,27 @@ const Play = (() => {
 
   function camp() {
     stopHold();
+    if (!G) return null;
+    if (!Game.able().length) return defeatWithBusy();
+    const before = Game.party().map(hero => ({ hero, hp: num(hero.hp) })), started = num(G.time);
     const result = Adventure.camp();
     if (!result || result.ok === false) {
       Game.say(result && result.why ? result.why : 'You cannot camp here.', 'bad');
     } else {
-      Game.say('You sleep for eight hours.', 'good');
+      const elapsed = Math.max(0, num(G.time) - started), slept = elapsed || 480;
+      const duration = slept === 480 ? 'eight hours' : slept + ' minutes';
+      Game.say('You sleep for ' + duration + '.', 'good');
+      const healed = [];
+      for (const entry of before) {
+        const gain = num(entry.hero.hp) - entry.hp;
+        if (gain > 0) healed.push(entry.hero.name + ' heals ' + gain + ' hit point' + (gain === 1 ? '' : 's') + '.');
+      }
+      if (healed.length) for (const line of healed) Game.say(line, 'good');
+      else Game.say('The company rests; nobody needed healing.');
       Game.save('auto');
     }
     api.refresh();
+    if (G && !Game.able().length) defeatWithBusy();
     return result;
   }
 
@@ -554,15 +772,11 @@ const Play = (() => {
 
   function loadLatest() {
     const slots = Game.slots().filter(entry => entry.meta);
-    if (!slots.length) {
-      Dialog.tell('Load', 'There are no saved journeys to continue.');
-      return;
-    }
+    if (!slots.length) return Dialog.tell('Load', 'There are no saved journeys to continue.');
     slots.sort((a, b) => num(b.meta.ts) - num(a.meta.ts));
     const answer = Game.load(slots[0].slot);
     if (!answer || !answer.ok) {
-      Dialog.tell('Load', answer && answer.why ? answer.why : 'That journey could not be loaded.');
-      return;
+      return Dialog.tell('Load', answer && answer.why ? answer.why : 'That journey could not be loaded.');
     }
     Screens.show('game');
     Game.say('Journey loaded.', 'good');
@@ -598,6 +812,7 @@ const Play = (() => {
   function key(key, fromRepeat = false) {
     key = normalize(key);
     if (!key || !G || !gameShowing() || dialogOpen() || api.busy) return null;
+    if (!Game.able().length) return defeatWithBusy();
     if (HOLD_KEYS.has(key) && held(key) && !fromRepeat) return null;
     if (!HOLD_KEYS.has(key)) stopHold();
     if (own(MOVE_KEYS, key)) return afterMove(MOVE_KEYS[key]);
