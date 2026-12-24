@@ -260,7 +260,8 @@ const BattleView = (() => {
 
   function drawReach(s) {
     const f = s.current, b = Battle.b;
-    if (!f || f.side !== 'party' || s.auto || s.busy || !s.turnResolve || s.mode === 'bandage' || b.result) return;
+    if (!f || f.side !== 'party' || s.auto || s.busy || !s.turnResolve || s.mode === 'bandage' ||
+      s.mode === 'cast' || s.castPicker || b.result) return;
     let reach = {};
     try { reach = Battle.reach(f) || {}; } catch (e) { return; }
     for (const square of Object.keys(reach)) {
@@ -276,6 +277,37 @@ const BattleView = (() => {
     for (const target of bandageTargets(s.current)) {
       const p = point(s, target.x, target.y);
       ellipse(s.pen, p.x, p.y, 31, 15, 'rgba(127,176,105,.18)', '#7fb069', 2);
+    }
+  }
+
+  /* Show exactly what the current aim answer touches, without changing the battle. */
+  function drawCastAim(s, targetsOnly = false) {
+    if (s.mode !== 'cast' || !s.castAim) return;
+    const preview = s.castAim, answer = preview.answer;
+    const onBoardSquare = Number.isInteger(preview.x) && Number.isInteger(preview.y) &&
+      preview.x >= 0 && preview.y >= 0 && preview.x < WIDTH && preview.y < HEIGHT;
+    if (!targetsOnly) {
+      if (!answer || !answer.ok) {
+        if (onBoardSquare) poly(s.pen, diamond(s, preview.x, preview.y, 2), 'rgba(217,88,74,.18)', RED, 1.5);
+        return;
+      }
+      const squares = Array.isArray(answer.squares) ? answer.squares.slice() : [];
+      const def = spellDefinition(s.castId);
+      if (!squares.length && def && ['enemy', 'ally'].includes(def.tgt) && onBoardSquare) squares.push([preview.x, preview.y]);
+      for (const square of squares) {
+        if (!Array.isArray(square) || square.length < 2 || !Number.isInteger(square[0]) || !Number.isInteger(square[1])) continue;
+        poly(s.pen, diamond(s, square[0], square[1], 2), 'rgba(185,165,226,.25)', '#b9a5e2', 1.5);
+      }
+      return;
+    }
+    if (!answer || !answer.ok || !Array.isArray(answer.on)) return;
+    for (const target of answer.on) {
+      if (!target) continue;
+      const v = visual(s, target);
+      if (!v || v.left || v.alpha <= 0) continue;
+      const p = point(s, v.x, v.y);
+      ellipse(s.pen, p.x, p.y, 36, 17, null, GOLD, 2.4);
+      ellipse(s.pen, p.x, p.y, 31, 14, null, '#b9a5e2', 1.2);
     }
   }
 
@@ -507,9 +539,12 @@ const BattleView = (() => {
     const result = b.result === 'win' ? 'Victory' : b.result === 'lose' ? 'Defeat' : b.result === 'fled' ? 'Fled' : '';
     const who = result || (f ? f.name : 'Battle');
     label(pen, 'Round ' + num(b.round, 1) + '  ·  ' + who, 24, LOGICAL_H - 35, 16, result ? GOLD : TEXT);
-    const right = s.auto ? 'Auto is playing' : s.busy ? 'Moving…' : f && f.side === 'party' ? 'Your turn' : 'Enemy turn';
-    label(pen, right, LOGICAL_W - 24, LOGICAL_H - 35, 14, s.auto ? GOLD : QUIET, 'right');
-    const hint = s.mode === 'bandage' ? 'Choose a fallen friend beside you.' : 'Blue squares move · foes attack · Space ends the turn';
+    const right = s.castPicker ? 'Choose a spell' : s.mode === 'cast' ? 'Casting ' + spellName(s.castId) :
+      s.auto ? 'Auto is playing' : s.busy ? 'Moving…' : f && f.side === 'party' ? 'Your turn' : 'Enemy turn';
+    label(pen, right, LOGICAL_W - 24, LOGICAL_H - 35, 14, s.auto || s.mode === 'cast' ? GOLD : QUIET, 'right');
+    const hint = s.castPicker ? 'Choose a ready spell · Escape cancels.' : s.mode === 'cast' ?
+      'Move to aim · click to cast · Escape cancels.' : s.mode === 'bandage' ?
+      'Choose a fallen friend beside you.' : 'Blue squares move · foes attack · Space ends the turn';
     label(pen, hint, 24, LOGICAL_H - 16, 12, QUIET);
   }
 
@@ -526,6 +561,7 @@ const BattleView = (() => {
     drawReach(s);
     drawBandageTargets(s);
     drawClouds(s);
+    drawCastAim(s, false);
     const items = [];
     const blocks = b.blocks || {};
     for (const square of Object.keys(blocks)) {
@@ -544,6 +580,7 @@ const BattleView = (() => {
       if (item.kind === 0) drawObstacle(s, item.x, item.y, item.obstacle);
       else drawFighter(s, item.f, item.v);
     }
+    drawCastAim(s, true);
     drawProjectile(s);
     drawFloats(s);
     drawBanner(s);
@@ -567,7 +604,7 @@ const BattleView = (() => {
   }
 
   function hasActions(f) {
-    return !!f && !f.dead && !f.left && (num(f.steps) > 0 || num(f.swings) > 0 || num(f.shots) > 0);
+    return !!f && !f.dead && !f.left && (num(f.steps) > 0 || num(f.swings) > 0 || num(f.shots) > 0 || hasBattleSpell(f));
   }
 
   function bandageTargets(f) {
@@ -580,10 +617,14 @@ const BattleView = (() => {
     if (!s || !s.buttons) return;
     const b = Battle.b, f = s.current, partyTurn = !!f && f.side === 'party' && !!s.turnResolve && !(b && b.result);
     for (const [name, button] of Object.entries(s.buttons)) {
-      let disabled = s.busy || !partyTurn;
-      if (name === 'auto') disabled = !!(b && b.result);
-      else if (s.auto) disabled = true;
+      let disabled = s.busy || !partyTurn || !!s.castPicker;
+      if (name === 'auto') disabled = !!(b && b.result) || !!s.castPicker;
+      else if (s.auto || s.castPicker) disabled = true;
       button.disabled = disabled;
+    }
+    if (s.buttons.cast) {
+      s.buttons.cast.setAttribute('aria-pressed', s.mode === 'cast' ? 'true' : 'false');
+      s.buttons.cast.dataset.casting = s.mode === 'cast' ? 'on' : 'off';
     }
     if (s.buttons.auto) {
       s.buttons.auto.setAttribute('aria-pressed', s.auto ? 'true' : 'false');
@@ -610,7 +651,7 @@ const BattleView = (() => {
       event.preventDefault();
       event.stopPropagation();
       action(s);
-      focusCanvas(s);
+      if (typeof Dialog === 'undefined' || !Dialog.open) focusCanvas(s);
     });
     s.bar.append(button);
     s.buttons[name] = button;
@@ -628,6 +669,7 @@ const BattleView = (() => {
     /* Keep Play from replacing these buttons if it refreshes during a fight. */
     bar.dataset.playReady = 'true';
     s.buttons = {};
+    commandButton(s, 'cast', 'Cast', 'C', pressCast);
     commandButton(s, 'bandage', 'Bandage', 'B', pressBandage);
     commandButton(s, 'flee', 'Flee', 'F', pressFlee);
     commandButton(s, 'end', 'End turn', 'Space', pressEnd);
@@ -640,6 +682,10 @@ const BattleView = (() => {
     const resolve = s.turnResolve;
     s.turnResolve = null;
     s.mode = null;
+    s.castId = null;
+    s.castAim = null;
+    s.hover = null;
+    if (s.canvas) delete s.canvas.dataset.castSpell;
     resolve(mode);
   }
 
@@ -700,8 +746,8 @@ const BattleView = (() => {
   }
 
   function canManual(s) {
-    return !!(api.active && session === s && !s.busy && s.current && s.current.side === 'party' && !!s.turnResolve && !s.auto &&
-      Battle.b && !Battle.b.result);
+    return !!(api.active && session === s && !s.busy && !s.castPicker && s.current && s.current.side === 'party' &&
+      !!s.turnResolve && !s.auto && Battle.b && !Battle.b.result);
   }
 
   function autoPause(s, f) {
@@ -738,6 +784,12 @@ const BattleView = (() => {
     const square = boardAt(s, event);
     if (!square || square.x < 0 || square.y < 0 || square.x >= WIDTH || square.y >= HEIGHT) return;
     const f = s.current;
+    if (s.mode === 'cast') {
+      const id = s.castId;
+      updateCastPreview(s, square.x, square.y);
+      performManual(s, 'cast', square.x, square.y, null, id);
+      return;
+    }
     if (s.mode === 'bandage') {
       const target = fighterAt(s, square.x, square.y, true);
       if (target && target.side === 'party' && bandageTargets(f).includes(target)) performManual(s, 'bandage', target.x, target.y, target);
@@ -755,7 +807,7 @@ const BattleView = (() => {
   }
 
   function keyBoard(s, name) {
-    if (!canManual(s)) return;
+    if (!canManual(s) || s.mode === 'cast') return;
     const direction = DIRS[name];
     if (!direction) return;
     const f = s.current, x = f.x + direction[0], y = f.y + direction[1], target = fighterAt(s, x, y);
@@ -775,13 +827,19 @@ const BattleView = (() => {
 
   function handleKey(s, name, target) {
     if (!api.active || session !== s || typing(target)) return;
+    if (typeof Dialog !== 'undefined' && Dialog.open) {
+      if (name === 'escape' && s.castPicker) cancelCastPicker(s);
+      return;
+    }
     if (name === 'q') {
       pressAuto(s);
       return;
     }
     if (s.busy) return;
     if (name === 'escape') {
-      if (s.mode === 'bandage') {
+      if (s.castPicker) cancelCastPicker(s);
+      else if (s.mode === 'cast') cancelCast(s);
+      else if (s.mode === 'bandage') {
         s.mode = null;
         updateCommands(s);
         draw(s);
@@ -791,6 +849,10 @@ const BattleView = (() => {
     if (!canManual(s)) return;
     if (name === ' ' || name === 'space' || name === 'spacebar' || name === 'enter') {
       pressEnd(s);
+      return;
+    }
+    if (name === 'c') {
+      pressCast(s);
       return;
     }
     if (name === 'b') {
@@ -809,6 +871,14 @@ const BattleView = (() => {
       const s = session;
       if (!s || !api.active || typing(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       const name = String(event.key || '').toLowerCase();
+      if (typeof Dialog !== 'undefined' && Dialog.open) {
+        if (name === 'escape' && s.castPicker) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          cancelCastPicker(s);
+        }
+        return;
+      }
       const buttonKey = event.target && typeof event.target.closest === 'function' && event.target.closest('button') &&
         (name === 'enter' || name === ' ' || name === 'spacebar');
       if (buttonKey) return;
@@ -941,6 +1011,215 @@ const BattleView = (() => {
     return def && def.name ? def.name : String(id || 'spell');
   }
 
+  function spellDefinition(id) {
+    try { return typeof CORE !== 'undefined' && CORE.SPELLS ? CORE.SPELLS[id] || null : null; }
+    catch (e) { return null; }
+  }
+
+  function spellDescription(id) {
+    const def = spellDefinition(id);
+    return def && def.desc ? String(def.desc) : 'No description is available.';
+  }
+
+  function castRecord(f) {
+    const record = heroRecord(f);
+    if (record) return record;
+    return f && f.mem && typeof f.mem === 'object' ? f : null;
+  }
+
+  function spellCopies(f, id) {
+    const record = castRecord(f);
+    return record ? Math.max(0, Math.floor(num(record.mem && record.mem[id]))) : 0;
+  }
+
+  function readySpells(f) {
+    const record = castRecord(f);
+    if (!record || !record.mem || typeof record.mem !== 'object') return [];
+    let ids = [];
+    try {
+      if (typeof Spells !== 'undefined' && Spells && typeof Spells.ready === 'function') ids = Spells.ready(record) || [];
+      else ids = Object.keys(record.mem).filter(id => Math.floor(num(record.mem[id])) > 0);
+    } catch (e) {
+      ids = [];
+    }
+    return Array.from(new Set(ids)).filter(id => spellCopies(f, id) > 0);
+  }
+
+  function hasBattleSpell(f) {
+    if (!f || f.side !== 'party' || f.acted || typeof Spells === 'undefined' || !Spells || !Spells.TABLE) return false;
+    return readySpells(f).some(id => {
+      const def = spellDefinition(id), effect = Spells.TABLE[id];
+      return !!effect && !effect.campOnly && def && !['corpse', 'explore'].includes(def.tgt);
+    });
+  }
+
+  function updateCastPreview(s, x, y) {
+    if (s.mode !== 'cast' || !s.current || !s.castId || !Number.isInteger(x) || !Number.isInteger(y)) {
+      s.castAim = null;
+      return null;
+    }
+    let answer;
+    try {
+      if (typeof Spells === 'undefined' || !Spells || typeof Spells.aim !== 'function') {
+        answer = { ok: false, why: 'Spells are not available.' };
+      } else answer = Spells.aim(s.current, s.castId, x, y) || { ok: false, why: 'That spell cannot be aimed.' };
+    } catch (e) {
+      answer = { ok: false, why: 'That spell cannot be aimed.' };
+    }
+    s.castAim = { x, y, answer };
+    return answer;
+  }
+
+  function cancelCast(s) {
+    if (!s || s.mode !== 'cast') return;
+    s.mode = null;
+    s.castId = null;
+    s.castAim = null;
+    s.hover = null;
+    if (s.canvas) delete s.canvas.dataset.castSpell;
+    say(s, 'Cast cancelled.', '');
+    updateCommands(s);
+    draw(s);
+  }
+
+  function chooseCast(s, id) {
+    if (!canManual(s) || !readySpells(s.current).includes(id)) {
+      say(s, 'That spell is no longer ready.', 'bad');
+      updateCommands(s);
+      draw(s);
+      return;
+    }
+    s.mode = 'cast';
+    s.castId = id;
+    s.castAim = null;
+    s.hover = null;
+    s.canvas.dataset.castSpell = id;
+    say(s, spellName(id) + ': choose a target. Escape cancels.', 'magic');
+    updateCommands(s);
+    draw(s);
+    focusCanvas(s);
+  }
+
+  function cancelCastPicker(s) {
+    if (!s || !s.castPicker) return;
+    if (typeof s.cancelCastPicker === 'function') {
+      s.cancelCastPicker();
+      return;
+    }
+    s.castPicker = false;
+    s.cancelCastPicker = null;
+    if (s.castDialog) {
+      s.castDialog.hidden = true;
+      s.castDialog.replaceChildren();
+      if (typeof Dialog !== 'undefined') Dialog.open = false;
+    }
+    s.castDialog = null;
+    updateCommands(s);
+    draw(s);
+    focusCanvas(s);
+  }
+
+  function pressCast(s) {
+    if (!api.active || session !== s) return;
+    if (s.castPicker) {
+      cancelCastPicker(s);
+      return;
+    }
+    if (!canManual(s)) return;
+    if (s.mode === 'cast') {
+      cancelCast(s);
+      return;
+    }
+    if (typeof Dialog !== 'undefined' && Dialog.open) return;
+    const f = s.current, ids = readySpells(f);
+    if (!ids.length) {
+      say(s, 'No spells are ready.', 'bad');
+      return;
+    }
+    if (typeof Dialog === 'undefined' || !Dialog) {
+      say(s, 'The spell list is unavailable.', 'bad');
+      return;
+    }
+    const dialog = document.getElementById('dialog');
+    if (!dialog) {
+      say(s, 'The spell list is unavailable.', 'bad');
+      return;
+    }
+    const close = id => {
+      if (!s.castPicker) return;
+      const ownsDialog = s.castDialog === dialog;
+      s.castPicker = false;
+      s.cancelCastPicker = null;
+      s.castDialog = null;
+      if (ownsDialog) {
+        dialog.hidden = true;
+        dialog.replaceChildren();
+        Dialog.open = false;
+      }
+      updateCommands(s);
+      if (id && api.active && session === s && canManual(s)) chooseCast(s, id);
+      else {
+        draw(s);
+        if (api.active && session === s) focusCanvas(s);
+      }
+    };
+    s.mode = null;
+    s.castId = null;
+    s.castAim = null;
+    s.castPicker = true;
+    s.castDialog = dialog;
+    s.cancelCastPicker = () => close(null);
+    const content = document.createElement('div');
+    content.className = 'cast-spell-list';
+    const intro = document.createElement('p');
+    intro.textContent = 'Choose a ready spell. Each casting uses one copy.';
+    content.append(intro);
+    for (const id of ids) {
+      const copies = spellCopies(f, id), row = document.createElement('section');
+      row.className = 'cast-spell';
+      row.dataset.spellRow = id;
+      row.dataset.copies = String(copies);
+      row.addEventListener('click', () => close(id));
+      const title = document.createElement('h3');
+      title.textContent = spellName(id) + ' (' + copies + ' ' + (copies === 1 ? 'copy' : 'copies') + ')';
+      const desc = document.createElement('p');
+      desc.className = 'quiet';
+      desc.textContent = spellDescription(id);
+      row.append(title, desc);
+      content.append(row);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'dialog-actions';
+    for (const id of ids) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = spellName(id) + ' ×' + spellCopies(f, id);
+      button.dataset.spell = id;
+      button.dataset.copies = String(spellCopies(f, id));
+      button.setAttribute('data-cast-spell', id);
+      button.title = spellDescription(id);
+      button.setAttribute('aria-label', button.textContent + '. ' + spellDescription(id));
+      button.addEventListener('click', () => close(id));
+      actions.append(button);
+    }
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.dataset.action = 'cancel-cast';
+    cancel.setAttribute('data-cast-cancel', 'true');
+    cancel.addEventListener('click', () => close(null));
+    actions.append(cancel);
+    const heading = document.createElement('h2');
+    heading.textContent = 'Cast';
+    dialog.replaceChildren(heading, content, actions);
+    dialog.hidden = false;
+    Dialog.open = true;
+    updateCommands(s);
+    draw(s);
+    const first = actions.querySelector('button');
+    if (first) first.focus();
+  }
+
   function applyCastResult(s, caster, result) {
     if (!result) return null;
     const target = fighter(s, result && result.id) || eventTarget(s, result);
@@ -987,6 +1266,7 @@ const BattleView = (() => {
       if (!impacted && t >= 0.46) {
         impacted = true;
         for (const result of results) {
+          if (result && !result.spell) result.spell = event.spell;
           const float = applyCastResult(s, caster, result);
           if (float) floating.push(float);
         }
@@ -1025,6 +1305,10 @@ const BattleView = (() => {
     if (!f || !Battle.b || Battle.b.result) return;
     s.busy = true;
     s.mode = null;
+    s.castId = null;
+    s.castAim = null;
+    s.hover = null;
+    if (s.canvas) delete s.canvas.dataset.castSpell;
     updateCommands(s);
     capture(s);
     draw(s);
@@ -1042,9 +1326,9 @@ const BattleView = (() => {
     }
   }
 
-  async function performManual(s, kind, x, y, target) {
+  async function performManual(s, kind, x, y, target, spellId) {
     if (!canManual(s)) return;
-    const f = s.current;
+    const f = s.current, casting = kind === 'cast' ? spellId || s.castId : null;
     if (kind === 'attack') {
       const allowed = Battle.can(f, target);
       if (!allowed.ok) {
@@ -1055,6 +1339,7 @@ const BattleView = (() => {
     capture(s);
     s.busy = true;
     s.mode = null;
+    s.castAim = null;
     updateCommands(s);
     draw(s);
     let answer = null, event = null;
@@ -1071,6 +1356,13 @@ const BattleView = (() => {
       } else if (kind === 'flee') {
         answer = Battle.flee(f);
         if (answer.ok) event = { type: 'flee', id: f.id };
+      } else if (kind === 'cast') {
+        if (!casting || typeof Spells === 'undefined' || !Spells || typeof Spells.cast !== 'function') {
+          answer = { ok: false, why: 'That spell is not ready.' };
+        } else {
+          answer = Spells.cast(f, casting, x, y);
+          if (answer.ok) event = { type: 'cast', id: f.id, spell: casting, x, y, on: Array.isArray(answer.on) ? answer.on : [] };
+        }
       }
     } catch (error) {
       answer = { ok: false, why: 'That action could not be completed.' };
@@ -1079,10 +1371,19 @@ const BattleView = (() => {
       say(s, answer && answer.why || 'That action cannot be made.', 'bad');
       sync(s);
       s.busy = false;
+      if (kind === 'cast' && casting && api.active && session === s && s.turnResolve && Battle.b && !Battle.b.result) {
+        s.mode = 'cast';
+        s.castId = casting;
+        updateCastPreview(s, x, y);
+      }
       draw(s);
       updateCommands(s);
       return;
     }
+    s.castId = null;
+    s.castAim = null;
+    s.hover = null;
+    if (s.canvas) delete s.canvas.dataset.castSpell;
     await playEvents(s, [event]);
     sync(s);
     s.busy = false;
@@ -1091,7 +1392,7 @@ const BattleView = (() => {
       updateCommands(s);
       refreshLog(s);
     }
-    if (kind === 'bandage' || kind === 'flee' || Battle.b.result || !hasActions(f)) finishHero(s, 'next');
+    if (kind === 'cast' || kind === 'bandage' || kind === 'flee' || Battle.b.result || !hasActions(f)) finishHero(s, 'next');
     else if (s.auto && s.turnResolve) finishHero(s, 'auto');
   }
 
@@ -1157,6 +1458,7 @@ const BattleView = (() => {
   }
 
   function cleanup(s, result) {
+    if (s.castPicker) cancelCastPicker(s);
     s.token += 1;
     if (s.autoPauseTimer) clearTimeout(s.autoPauseTimer);
     if (s.turnResolve) {
@@ -1217,6 +1519,7 @@ const BattleView = (() => {
       oldRole: canvas.getAttribute('role'), oldAria: canvas.getAttribute('aria-label'),
       oldTabIndex: canvas.getAttribute('tabindex'),
       current: null, busy: false, auto: false, mode: null, visual: new Map(), floats: [], suppressClick: 0,
+      castId: null, castAim: null, castPicker: false, cancelCastPicker: null, castDialog: null, hover: null,
       lunge: null, projectile: null, buttons: null, bar: null, log: document.getElementById('log')
     };
     session = s;
@@ -1253,9 +1556,14 @@ const BattleView = (() => {
       if (!canManual(s)) return;
       const square = boardAt(s, event);
       s.hover = square;
+      if (s.mode === 'cast') updateCastPreview(s, square && square.x, square && square.y);
       draw(s);
     };
-    s.leave = () => { s.hover = null; draw(s); };
+    s.leave = () => {
+      s.hover = null;
+      if (s.mode === 'cast') s.castAim = null;
+      draw(s);
+    };
     canvas.addEventListener('click', s.click);
     canvas.addEventListener('pointerup', s.pointer);
     canvas.addEventListener('pointermove', s.move);
