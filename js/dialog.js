@@ -35,9 +35,12 @@ const Dialog = {
     });
     dialog.append(actions);
     dialog.hidden = false;
+    dialog.scrollTop = 0;
     Dialog.open = true;
     const first = actions.querySelector('button');
-    if (first) first.focus();
+    if (first) first.focus({ preventScroll: true });
+    /* Keep a reused, scrolled dialog at its heading even in older browsers. */
+    dialog.scrollTop = 0;
     return answer;
   },
 

@@ -580,6 +580,17 @@ canvas { max-width: 100%; }
   #hud .health-name { max-width: 62px; }
   #hud .health-track { width: 42px; height: 7px; }
   #cmdbar { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+  #cmdbar[data-play-mode="wild"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    max-width: 372px;
+    justify-self: center;
+  }
+  #cmdbar[data-play-mode="wild"] button {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
   #cmdbar button { min-height: 40px; padding: 4px 2px; font-size: .68rem; }
   #log { padding: 5px; font-size: .7rem; }
 }
@@ -908,19 +919,35 @@ canvas { max-width: 100%; }
 }
 .sheet-abilities, .sheet-stats, .sheet-saves, .sheet-skill-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px 12px;
 }
 .sheet-ability, .sheet-stat, .sheet-save, .sheet-skill {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
   padding: 3px 0;
   border-bottom: 1px solid #ffffff0d;
 }
-.sheet-label { color: var(--quiet); }
-.sheet-value { color: var(--text); text-align: right; }
+.sheet-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--quiet);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.sheet-value {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text);
+  text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.sheet-stat[data-stat="damage"] { flex-wrap: wrap; }
 .sheet-stat[data-stat="ac"] .sheet-value,
 .sheet-stat[data-stat="thac0"] .sheet-value,
 .sheet-stat[data-stat="attacks"] .sheet-value { color: var(--gold); }
@@ -969,6 +996,9 @@ canvas { max-width: 100%; }
 
 @media (max-width: 650px) {
   #dialog.sheet-open { max-width: calc(100% - 16px); }
+  .sheet-abilities, .sheet-stats, .sheet-saves, .sheet-skill-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .sheet-equipment-list { grid-template-columns: minmax(0, 1fr); }
   .sheet-spell { grid-template-columns: minmax(0, 1fr); }
   .sheet-prepared, .sheet-ready { white-space: normal; }
@@ -1163,6 +1193,22 @@ body #title { overflow-y: auto; }
   #assembly > [data-act], #chooser > [data-act] { min-height: 34px; padding: 4px 6px; font-size: .72rem; }
   #waiting:empty::before, #company:empty::before { padding: 8px; font-size: .75rem; }
   #cmdbar button { min-height: 36px; }
+}
+
+@media (max-width: 420px) {
+  .sheet-abilities, .sheet-stats, .sheet-saves, .sheet-skill-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 360px) {
+  #cmdbar[data-play-mode="wild"] { gap: 3px; }
+  #cmdbar[data-play-mode="wild"] button {
+    min-height: 36px;
+    padding-right: 1px;
+    padding-left: 1px;
+    font-size: .62rem;
+  }
 }
 
 @media (max-height: 500px) {
