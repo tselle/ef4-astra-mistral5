@@ -275,7 +275,12 @@ const Play = (() => {
   function knownMonster(event) {
     const bestiary = G.bestiary || {};
     const groups = event && Array.isArray(event.mons) ? event.mons : [];
-    return groups.some(group => group && own(bestiary, group[0]));
+    return groups.some(group => {
+      const state = group && bestiary[group[0]];
+      if (!state) return false;
+      if (typeof state !== 'object') return state === true || num(state) > 0;
+      return !!(state.seen || state.fought || state.slain);
+    });
   }
 
   function drawMarker(pen, event, px, py, tile) {
@@ -652,6 +657,7 @@ const Play = (() => {
 
   async function meeting(result) {
     const groups = result && Array.isArray(result.mons) ? result.mons : [];
+    markSeen(groups);
     if (result && result.pass) {
       const text = groupDescription(groups) + '. They wave the company on and wish it a safe road. There is no fight.';
       Game.say(text, 'good');
@@ -772,6 +778,7 @@ const Play = (() => {
   }
 
   async function fightWildSite(place) {
+    markSeen(place.fight.mons);
     const scout = place.fight.scout || place.fight.text || 'The enemy is ready.';
     const choice = await dialogAsk(place.name || 'Lair', scout, [['Fight', 'fight'], ['Leave', 'leave']], 'leave');
     if (choice !== 'fight') return null;
@@ -1006,7 +1013,7 @@ const Play = (() => {
     return def && def.name ? def.name : String(id);
   }
 
-  function markFightSeen(groups) {
+  function markSeen(groups) {
     if (!G) return;
     if (!G.bestiary) G.bestiary = {};
     const ids = new Set();
@@ -1015,7 +1022,24 @@ const Play = (() => {
       const id = group[0];
       ids.add(id);
       const old = G.bestiary[id] && typeof G.bestiary[id] === 'object' ? G.bestiary[id] : {};
-      G.bestiary[id] = Object.assign({}, old, { seen: old.seen || 1, fought: num(old.fought) + 1, slain: num(old.slain) });
+      G.bestiary[id] = Object.assign({}, old, {
+        seen: Math.max(1, num(old.seen)), fought: num(old.fought), slain: num(old.slain)
+      });
+    }
+  }
+
+  function markFought(groups) {
+    if (!G) return;
+    if (!G.bestiary) G.bestiary = {};
+    const ids = new Set();
+    for (const group of Array.isArray(groups) ? groups : []) {
+      if (!group || !group[0] || ids.has(group[0])) continue;
+      const id = group[0];
+      ids.add(id);
+      const old = G.bestiary[id] && typeof G.bestiary[id] === 'object' ? G.bestiary[id] : {};
+      G.bestiary[id] = Object.assign({}, old, {
+        seen: Math.max(1, num(old.seen)), fought: num(old.fought) + 1, slain: num(old.slain)
+      });
     }
   }
 
@@ -1029,6 +1053,7 @@ const Play = (() => {
 
   function fightContent(groups) {
     const list = Array.isArray(groups) ? groups : [];
+    markSeen(list);
     const summary = list.map(group => {
       const raw = group && group.length > 1 ? group[1] : '?';
       return monsterName(group && group[0]) + ' × ' + String(raw === undefined || raw === null ? '?' : raw);
@@ -1173,6 +1198,7 @@ const Play = (() => {
       Game.say('The encounter is no longer there.', 'bad');
       return null;
     }
+    markSeen(event.mons);
     if (watchAvailable() && typeof Watch.encounter === 'function') return Watch.encounter(result, watchHooks());
     await dialogTell('Encounter', event.text || describeResult(result));
     const options = await prepareFight({ arena: event.arena || (m && m.arena) || 'dungeon' }, event);
@@ -1183,6 +1209,7 @@ const Play = (() => {
   async function wanderingFight(groups, options) {
     const group = groups && !Array.isArray(groups) && groups.mons ? groups.mons : groups;
     if (!group) return null;
+    markSeen(group);
     const prepared = await prepareFight(options, null);
     if (!prepared) return null;
     return api.fight(group, prepared, null);
@@ -1275,7 +1302,8 @@ const Play = (() => {
     try {
       options = Object.assign({}, options || {});
       groups = resolveFightGroups(groups, letter);
-      markFightSeen(groups);
+      markSeen(groups);
+      markFought(groups);
       api.refresh();
       if (!options.skipPreview) await dialogTell('Fight', fightContent(groups));
       const battleOptions = Object.assign({}, options);
@@ -1683,8 +1711,36 @@ const Play = (() => {
     return content;
   }
 
+  function openRecordDialog(method) {
+    if (!G || dialogOpen()) return null;
+    stopHold();
+    const oldBusy = api.busy;
+    api.busy = true;
+    api.refresh();
+    let answer;
+    try {
+      answer = method();
+    } catch (error) {
+      api.busy = oldBusy;
+      Game.say('The record could not be opened.', 'bad');
+      api.refresh();
+      return null;
+    }
+    api.refresh();
+    return Promise.resolve(answer).catch(error => {
+      Game.say(error && error.message ? error.message : 'The record could not be completed.', 'bad');
+      return null;
+    }).finally(() => {
+      api.busy = oldBusy;
+      api.refresh();
+    });
+  }
+
   function journal() {
     if (!G) return null;
+    if (typeof Records !== 'undefined' && Records && typeof Records.journal === 'function') {
+      return openRecordDialog(Records.journal);
+    }
     return openDialog('Journal', journalContent(), [['Close', null]]);
   }
 
@@ -1754,6 +1810,9 @@ const Play = (() => {
 
   function bestiary() {
     if (!G) return null;
+    if (typeof Records !== 'undefined' && Records && typeof Records.bestiary === 'function') {
+      return openRecordDialog(Records.bestiary);
+    }
     return openDialog('Bestiary', bestiaryContent(), [['Close', null]]);
   }
 
