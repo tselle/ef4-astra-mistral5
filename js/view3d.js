@@ -738,7 +738,8 @@ const View = (() => {
     for (let i = 0; i < groups.length; i++) {
       const group = groups[i], def = defs[group[0]];
       const fallback = { shape: 'humanoid', tall: 6, colors: { main: '#8a6a52', second: '#4a3a32' }, gear: ['longsword'] };
-      const fig = def && def.fig ? def.fig : fallback;
+      /* Clone the sprite so the immutable WORLD definition keeps its identity. */
+      const fig = def && def.fig ? Object.assign({}, def.fig, { monster: group[0] }) : fallback;
       const count = visualCount(group, i === 0, letter);
       for (let n = 0; n < count; n++) {
         entries.push({ fig });
@@ -927,19 +928,161 @@ const View = (() => {
     }
   }
 
+  /* A small path vocabulary keeps the illustrations organic at every scale. */
+  function penPath(pen, commands, fill, stroke, width = 1) {
+    pen.beginPath();
+    for (const command of commands) {
+      const op = command[0];
+      if (op === 'M') pen.moveTo(command[1], command[2]);
+      else if (op === 'L') pen.lineTo(command[1], command[2]);
+      else if (op === 'Q') pen.quadraticCurveTo(command[1], command[2], command[3], command[4]);
+      else if (op === 'C') pen.bezierCurveTo(command[1], command[2], command[3], command[4], command[5], command[6]);
+      else if (op === 'Z') pen.closePath();
+    }
+    if (fill) {
+      pen.fillStyle = penPaint(fill);
+      pen.fill();
+    }
+    if (stroke) {
+      pen.strokeStyle = penPaint(stroke);
+      pen.lineWidth = width;
+      pen.stroke();
+    }
+  }
+
+  function organicLimb(pen, points, widths, fill, edge, highlight) {
+    const p = points.map(point => ({ x: point[0], y: point[1] })), left = [], right = [];
+    for (let i = 0; i < p.length; i++) {
+      const before = p[Math.max(0, i - 1)], after = p[Math.min(p.length - 1, i + 1)];
+      const dx = after.x - before.x, dy = after.y - before.y, length = Math.max(0.001, Math.hypot(dx, dy));
+      const nx = -dy / length, ny = dx / length, radius = widths[Math.min(i, widths.length - 1)];
+      left.push([p[i].x + nx * radius, p[i].y + ny * radius]);
+      right.push([p[i].x - nx * radius, p[i].y - ny * radius]);
+    }
+    const outline = left.concat(right.slice().reverse()), commands = [['M', outline[0][0], outline[0][1]]];
+    for (let i = 1; i < outline.length; i++) {
+      const a = outline[i], b = outline[i + 1] || a;
+      if (i < outline.length - 1) commands.push(['Q', a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      else commands.push(['L', a[0], a[1]]);
+    }
+    commands.push(['Z']);
+    penPath(pen, commands, fill, edge, 0.8);
+    if (highlight) {
+      const shine = [['M', left[0][0], left[0][1]]];
+      for (let i = 1; i < left.length; i++) shine.push(['L', left[i][0], left[i][1]]);
+      const shineColor = typeof highlight === 'string' ? highlight : penColor(highlight, 1.18, 0.38);
+      penPath(pen, shine, null, shineColor, 1.1);
+    }
+  }
+
+  function drawFoot(pen, x, y, direction, color, dark) {
+    const toe = x + direction * 13, edge = penColor(dark, 0.65);
+    penPath(pen, [
+      ['M', x - 5, y - 5], ['C', x - 8, y - 2, x - 8, y + 2, x - 5, y + 4],
+      ['L', toe - direction * 3, y + 4], ['Q', toe + direction * 5, y + 4, toe + direction * 6, y + 1],
+      ['Q', toe + direction * 3, y - 2, x + 4, y - 3], ['Z']
+    ], penGradient(pen, x - 7, y - 5, toe, y + 4, color), edge, 0.8);
+    penLine(pen, x - 5, y + 3, toe + direction * 3, y + 3, penColor(dark, 0.55), 1);
+    for (let i = 0; i < 3; i++) {
+      const tx = toe - direction * (i * 2.5);
+      penLine(pen, tx, y + 1, tx + direction * 2, y + 2, penColor(dark, 0.8), 0.65);
+    }
+  }
+
+  function drawEye(pen, x, y, size, iris, slant = 0) {
+    const w = size, h = size * 0.48, edge = [42, 35, 31];
+    penPath(pen, [
+      ['M', x - w, y + slant], ['Q', x, y - h + slant, x + w, y - slant],
+      ['Q', x, y + h + slant, x - w, y + slant], ['Z']
+    ], [224, 216, 188], edge, 0.55);
+    penPath(pen, [
+      ['M', x - w * 0.28, y + slant * 0.3], ['Q', x, y - h * 0.72, x + w * 0.3, y - slant * 0.3],
+      ['Q', x, y + h * 0.72, x - w * 0.28, y + slant * 0.3], ['Z']
+    ], iris, null);
+    penLine(pen, x, y - h * 0.58, x, y + h * 0.58, [24, 23, 22], 0.75);
+    penLine(pen, x - w * 0.8, y - h * 0.35, x + w * 0.75, y - h * 0.35 - slant, penColor(edge, 1.1), 0.55);
+  }
+
+  function drawHand(pen, x, y, color, dark, direction = 1) {
+    penEllipse(pen, x, y, 4.2, 5.2, penRadial(pen, x, y, 6, color), penColor(dark, 0.65), 0.7);
+    for (let i = 0; i < 3; i++) {
+      penPath(pen, [
+        ['M', x + direction * (i - 1) * 1.8, y + 1],
+        ['Q', x + direction * (i - 1) * 2.2, y + 4, x + direction * (i - 1) * 2.5 + 1, y + 5]
+      ], null, penColor(dark, 0.8), 0.65);
+    }
+  }
+
+  function drawTunic(pen, second, top = -72, hem = -35, width = 19, robe = false) {
+    const bottom = robe ? -3 : hem, half = robe ? width + 7 : width;
+    const commands = [
+      ['M', -width * 0.82, top], ['C', -width, top + 5, -width * 0.95, top + 18, -width * 0.78, top + 27],
+      ['L', -half, bottom - 4], ['L', -half * 0.62, bottom], ['L', -half * 0.35, bottom - 5],
+      ['L', -half * 0.05, bottom + 1], ['L', half * 0.22, bottom - 4], ['L', half * 0.55, bottom + 1],
+      ['L', half * 0.82, bottom - 5], ['L', half, bottom - 1], ['L', width * 0.8, top + 26],
+      ['C', width * 0.95, top + 16, width, top + 5, width * 0.82, top], ['Z']
+    ];
+    penPath(pen, commands, penGradient(pen, -half, top, half, bottom, second), penColor(second, 0.48), 0.9);
+    const folds = robe ? 7 : 5;
+    for (let i = 0; i < folds; i++) {
+      const f = folds === 1 ? 0.5 : i / (folds - 1), x = -half * 0.78 + f * half * 1.56;
+      const startX = -width * 0.62 + f * width * 1.24;
+      penPath(pen, [
+        ['M', startX, top + 8], ['Q', startX + (x - startX) * 0.35, top + 25, x, bottom - 5]
+      ], null, penColor(second, i % 2 ? 0.58 : 1.22, 0.72), i % 2 ? 1.1 : 0.8);
+    }
+    penPath(pen, [
+      ['M', -width * 0.83, top + 2], ['Q', 0, top + 10, width * 0.83, top + 2]
+    ], null, penColor(second, 1.25, 0.7), 1.1);
+  }
+
+  function gearRef(ref) {
+    const text = String(ref || '').trim().toLowerCase().split('#')[0];
+    if (typeof item === 'function') {
+      const definition = item(ref);
+      if (definition && definition.base) return String(definition.base).toLowerCase();
+    }
+    return text;
+  }
+
   function gearList(fig) {
-    if (Array.isArray(fig.gear)) return fig.gear.map(value => String(value).toLowerCase());
-    return String(fig.gear || '').toLowerCase().split(',');
+    const out = [];
+    const add = value => {
+      const text = gearRef(value);
+      if (text && !out.includes(text)) out.push(text);
+    };
+    const visit = source => {
+      if (!source) return;
+      if (Array.isArray(source.gear)) source.gear.forEach(add);
+      else if (source.gear) String(source.gear).toLowerCase().split(',').forEach(add);
+      if (source.eq && typeof source.eq === 'object') Object.keys(source.eq).forEach(key => add(source.eq[key]));
+      ['weaponRef', 'missileRef', 'armor', 'shield'].forEach(key => add(source[key]));
+    };
+    visit(fig);
+    if (fig.hero && typeof fig.hero === 'object') visit(fig.hero);
+    const hero = heroRecordOf(fig);
+    if (hero && hero !== fig) visit(hero);
+    return out;
   }
 
   function hasGear(gear, name) {
-    return gear.some(value => value.indexOf(name) >= 0);
+    const aliases = {
+      mail: ['mail', 'chain', 'elvenchain', 'ring', 'plate', 'full', 'field', 'banded', 'splint', 'brigandine'],
+      leather: ['leather', 'hide', 'studded', 'padded'],
+      shield: ['shield', 'round', 'heater']
+    };
+    return gear.some(value => {
+      const text = String(value).toLowerCase();
+      if (text.indexOf(name) >= 0) return true;
+      return (aliases[name] || []).some(alias => text.indexOf(alias) >= 0);
+    });
   }
 
   function weaponName(gear) {
     const names = [
-      'halberd', 'longsword', 'shortsword', 'battleaxe', 'morningstar', 'warhammer', 'longbow',
-      'shortbow', 'staff', 'spear', 'club', 'mace', 'dagger', 'axe'
+      'halberd', 'bastardsword', 'broadsword', 'longsword', 'shortsword', 'battleaxe', 'handaxe',
+      'morningstar', 'warhammer', 'longbow', 'shortbow', 'lightxbow', 'heavyxbow', 'staff',
+      'spear', 'club', 'mace', 'flail', 'dagger', 'axe', 'sling'
     ];
     return names.find(name => hasGear(gear, name)) || null;
   }
@@ -947,174 +1090,767 @@ const View = (() => {
   function drawWeapon(pen, gear) {
     const weapon = weaponName(gear);
     if (!weapon) return;
-    const steel = [190, 195, 188], dark = [ 50, 54, 56], gold = [184, 145,  70];
+    const steel = [190, 198, 194], dark = [ 43, 48, 50], gold = [190, 151,  72], wood = [112,  72,  40];
     if (weapon === 'spear' || weapon === 'halberd' || weapon === 'staff') {
-      penLine(pen, 25, -35, 34, -101, penColor([104,  70, 42]), weapon === 'staff' ? 4 : 3);
-      if (weapon === 'staff') penEllipse(pen, 34, -101, 5, 5, penRadial(pen, 34, -101, 6, [163, 191, 190]));
-      else penPoly(pen, [[31, -94], [34, -108], [38, -94], [34, -89]], penGradient(pen, 31, -108, 38, -89, steel), dark, 1);
-      if (weapon === 'halberd') penPoly(pen, [[34, -91], [46, -86], [35, -78]], penColor(steel, 0.9), dark, 1);
-      return;
-    }
-    if (weapon === 'club' || weapon === 'mace' || weapon === 'morningstar' || weapon === 'warhammer') {
-      penLine(pen, 24, -36, 34, -83, penColor([104,  70, 42]), 5);
-      if (weapon === 'club') penEllipse(pen, 35, -87, 8, 12, penGradient(pen, 28, -98, 42, -76, [111, 76, 43]), dark, 1);
-      else {
-        penEllipse(pen, 35, -87, 9, 10, penGradient(pen, 27, -97, 43, -77, steel), dark, 1);
-        for (let i = 0; i < 6; i++) {
-          const a = i * Math.PI / 3;
-          penLine(pen, 35 + Math.cos(a) * 7, -87 + Math.sin(a) * 8, 35 + Math.cos(a) * 13, -87 + Math.sin(a) * 13, penColor(steel, 0.8), 2);
-        }
+      penLine(pen, 24, -34, 34, -103, penColor(wood, 0.62), weapon === 'staff' ? 5 : 4);
+      penLine(pen, 25, -36, 33, -101, penColor(wood, 1.25, 0.72), 1.2);
+      if (weapon === 'staff') {
+        penEllipse(pen, 34, -103, 8, 9, penRadial(pen, 34, -103, 10, [155, 190, 190]), penColor([70, 91, 91]), 1);
+        penPath(pen, [['M', 34, -110], ['L', 40, -104], ['L', 34, -94], ['L', 28, -104], ['Z']],
+          penGradient(pen, 28, -113, 40, -94, [177, 211, 207]), penColor([70, 100, 100]), 0.8);
+        penLine(pen, 31, -108, 35, -98, penColor([232, 246, 225], 1, 0.8), 1);
+      } else {
+        penPath(pen, [
+          ['M', 31, -94], ['Q', 32, -105, 35, -110], ['Q', 39, -103, 38, -94], ['L', 35, -89], ['Z']
+        ], penGradient(pen, 31, -114, 38, -89, steel), dark, 0.9);
+        penLine(pen, 34, -109, 35, -94, penColor(steel, 1.35), 0.8);
+      }
+      if (weapon === 'halberd') {
+        penPath(pen, [['M', 34, -94], ['Q', 48, -96, 49, -84], ['Q', 41, -78, 35, -80], ['Z']],
+          penGradient(pen, 34, -96, 49, -78, steel), dark, 0.9);
       }
       return;
     }
-    if (weapon === 'battleaxe' || weapon === 'axe') {
-      penLine(pen, 24, -35, 34, -91, penColor([104,  70, 42]), 4);
-      penPoly(pen, [[32, -88], [48, -96], [51, -78], [35, -73]], penGradient(pen, 32, -96, 51, -73, steel), dark, 1);
-      penLine(pen, 37, -87, 47, -91, penColor(steel, 1.25), 1);
+    if (weapon === 'club' || weapon === 'mace' || weapon === 'morningstar' || weapon === 'warhammer' || weapon === 'flail') {
+      if (weapon === 'club') {
+        organicLimb(pen, [[24, -34], [29, -59], [35, -82]], [3.5, 5.5, 8],
+          penGradient(pen, 23, -88, 43, -34, wood), penColor(wood, 0.45), [166, 116, 62]);
+        penPath(pen, [
+          ['M', 28, -77], ['C', 24, -88, 28, -103, 37, -106], ['C', 47, -105, 50, -91, 44, -79], ['Q', 36, -73, 28, -77], ['Z']
+        ], penGradient(pen, 27, -106, 48, -76, [126, 82, 43]), penColor(wood, 0.42), 1.1);
+        for (let i = 0; i < 4; i++) {
+          penPath(pen, [['M', 31 + i * 3, -82], ['Q', 29 + i * 4, -91, 34 + i * 2, -100]], null, penColor(wood, 0.58, 0.8), 0.8);
+        }
+        penEllipse(pen, 39, -91, 2.2, 3.2, penColor(wood, 0.42), penColor(wood, 1.2), 0.6);
+      } else {
+        penLine(pen, 24, -35, 34, -82, penColor(wood, 0.7), 5);
+        penLine(pen, 25, -37, 33, -80, penColor(wood, 1.25), 1);
+        penEllipse(pen, 35, -87, 10, 11, penRadial(pen, 35, -87, 13, steel), dark, 1);
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4;
+          penPath(pen, [
+            ['M', 35 + Math.cos(a) * 7, -87 + Math.sin(a) * 8],
+            ['L', 35 + Math.cos(a) * 14, -87 + Math.sin(a) * 14]
+          ], null, penColor(steel, i % 2 ? 0.72 : 1.2), 2);
+        }
+        penLine(pen, 29, -94, 37, -98, penColor([238, 241, 222], 1, 0.75), 1.2);
+      }
       return;
     }
-    if (weapon === 'longbow' || weapon === 'shortbow') {
-      pen.strokeStyle = penColor([126, 82, 43]);
-      pen.lineWidth = 3;
-      pen.beginPath();
-      pen.arc(29, -61, 28, -Math.PI * 0.55, Math.PI * 0.55);
-      pen.stroke();
-      penLine(pen, 43, -87, 43, -35, penColor([210, 200, 170]), 1);
+    if (weapon === 'battleaxe' || weapon === 'axe' || weapon === 'handaxe') {
+      penLine(pen, 24, -35, 34, -91, penColor(wood, 0.68), 4);
+      penLine(pen, 25, -37, 33, -88, penColor(wood, 1.2), 1);
+      penPath(pen, [
+        ['M', 32, -88], ['Q', 43, -103, 51, -96], ['L', 53, -79], ['Q', 43, -72, 35, -75], ['Z']
+      ], penGradient(pen, 32, -103, 53, -73, steel), dark, 1);
+      penPath(pen, [['M', 38, -91], ['Q', 45, -98, 49, -94]], null, penColor([239, 242, 224], 1, 0.8), 1.1);
       return;
     }
-    const long = weapon === 'longsword';
-    const blade = [[24, -44], [28, -48], [long ? 39 : 35, long ? -96 : -78], [long ? 35 : 32, long ? -99 : -81], [25, -51]];
-    penPoly(pen, blade, penGradient(pen, 24, -99, 39, -44, steel), dark, 1);
-    penLine(pen, 28, -51, long ? 36 : 33, long ? -92 : -76, penColor(steel, 1.3), 1);
-    penLine(pen, 19, -45, 34, -43, penColor(gold), 3);
-    penLine(pen, 25, -43, 25, -34, penColor([ 90, 58, 35]), 4);
+    if (weapon === 'longbow' || weapon === 'shortbow' || weapon === 'lightxbow' || weapon === 'heavyxbow') {
+      const crossbow = weapon.indexOf('xbow') >= 0, reach = weapon === 'shortbow' ? 23 : 29;
+      if (crossbow) {
+        penLine(pen, 20, -58, 43, -58, penColor(wood, 0.75), 5);
+        penPath(pen, [['M', 25, -58], ['Q', 34, -79, 45, -58], ['Q', 34, -38, 25, -58]], null, penColor(steel, 0.85), 2);
+        penLine(pen, 25, -58, 45, -58, penColor([218, 207, 178]), 0.8);
+      } else {
+        penPath(pen, [
+          ['M', 30, -88], ['Q', 52, -61, 30, -34]
+        ], null, penColor(wood, 0.72), 4);
+        penPath(pen, [['M', 30, -88], ['Q', 45, -61, 30, -34]], null, penColor(wood, 1.25, 0.7), 1);
+        penLine(pen, 30, -88, 30, -34, penColor([218, 207, 178]), 0.8);
+        penLine(pen, 24, -61, 48, -61, penColor([177, 139, 82]), 1.2);
+        penPath(pen, [['M', 48, -61], ['L', 42, -64], ['L', 42, -58], ['Z']], penColor(steel), dark, 0.5);
+      }
+      return;
+    }
+    if (weapon === 'sling') {
+      penPath(pen, [['M', 26, -42], ['Q', 42, -57, 35, -72], ['Q', 25, -61, 26, -42]], null, penColor([151, 116, 72]), 1.5);
+      penEllipse(pen, 34, -69, 5, 3, penColor([102, 76, 49]), penColor([60, 60, 40]), 0.7);
+      return;
+    }
+    const short = weapon === 'shortsword' || weapon === 'dagger', long = !short;
+    const tip = short ? -80 : -103, base = -47;
+    penPath(pen, [
+      ['M', 24, base], ['L', 29, base - 4], ['L', 36, tip + 10], ['Q', 37, tip + 3, 35, tip],
+      ['Q', 31, tip + 5, 29, tip + 12], ['L', 24, base - 5], ['Z']
+    ], penGradient(pen, 24, tip, 38, base, steel), dark, 0.9);
+    penPath(pen, [['M', 30, base - 7], ['L', 34, tip + 10]], null, penColor([244, 246, 226], 1, 0.82), 1);
+    penPath(pen, [['M', 18, -46], ['Q', 26, -50, 37, -45]], null, penColor(gold, 0.72), 4);
+    penPath(pen, [['M', 18, -47], ['Q', 26, -51, 37, -46]], null, penColor(gold, 1.25), 1);
+    organicLimb(pen, [[26, -45], [25, -36]], [2.8, 2.4], penColor([90, 58, 35]), penColor([40, 30, 24]));
+    penEllipse(pen, 25, -34, 3.5, 3, penGradient(pen, 22, -37, 28, -31, gold), penColor(gold, 0.55), 0.7);
   }
 
   function drawShield(pen, gear) {
     if (!hasGear(gear, 'round') && !hasGear(gear, 'heater') && !hasGear(gear, 'shield')) return;
-    const heater = hasGear(gear, 'heater'), metal = [132, 139, 137];
+    const heater = hasGear(gear, 'heater'), metal = [132, 141, 140], rim = [50, 55, 56], gold = [190, 157, 90];
     if (heater) {
-      const shape = [[-39, -65], [-17, -65], [-18, -39], [-28, -25], [-38, -39]];
-      penPoly(pen, shape, penGradient(pen, -39, -65, -17, -25, metal), [40, 43, 44], 2);
+      penPath(pen, [
+        ['M', -42, -67], ['Q', -29, -72, -15, -66], ['L', -17, -43],
+        ['Q', -20, -29, -29, -23], ['Q', -39, -31, -42, -45], ['Z']
+      ], penGradient(pen, -43, -70, -15, -23, metal), penColor(rim), 2);
+      penPath(pen, [
+        ['M', -38, -63], ['Q', -29, -67, -19, -63], ['L', -21, -44], ['Q', -23, -33, -29, -28]
+      ], null, penColor([225, 231, 215], 1, 0.65), 1.1);
+      penLine(pen, -29, -64, -29, -29, penColor(gold, 0.8), 2.2);
+      penLine(pen, -39, -48, -19, -48, penColor(gold, 0.8), 2);
     } else {
-      penEllipse(pen, -28, -48, 14, 19, penGradient(pen, -42, -67, -14, -29, metal), [ 40, 43, 44], 2);
+      penEllipse(pen, -29, -49, 16, 21, penGradient(pen, -44, -70, -14, -28, metal), penColor(rim), 2);
+      penEllipse(pen, -29, -49, 12.5, 17, null, penColor(gold, 0.72), 1.2);
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        penLine(pen, -29 + Math.cos(a) * 5, -49 + Math.sin(a) * 7, -29 + Math.cos(a) * 13, -49 + Math.sin(a) * 17,
+          penColor(metal, i % 2 ? 0.68 : 1.18, 0.7), 0.8);
+      }
+      penPath(pen, [['M', -39, -61], ['Q', -33, -67, -25, -65]], null, penColor([232, 237, 219], 1, 0.7), 1.1);
     }
-    penLine(pen, -28, -61, -28, -33, penColor([190, 157,  90]), 2);
-    penEllipse(pen, -28, -48, 4, 4, penColor([190, 157,  90]), [ 60, 55, 42], 1);
+    penEllipse(pen, -29, -49, 5, 5.5, penRadial(pen, -29, -49, 7, gold), penColor(rim, 0.8), 0.9);
+    penLine(pen, -32, -52, -27, -54, penColor([246, 220, 147], 1, 0.8), 1);
+    penLine(pen, -37, -36, -32, -33, penColor(rim, 0.65, 0.65), 0.7);
   }
 
   function drawArmor(pen, gear, second) {
     if (hasGear(gear, 'robe')) {
-      const robe = [[-18, -68], [18, -68], [25, -8], [12, -3], [4, -10], [-5, -3], [-25, -8]];
-      penPoly(pen, robe, penGradient(pen, -20, -68, 22, -5, second), penColor(second, 0.48), 1);
-      penLine(pen, -10, -62, -15, -10, penColor(second, 1.25), 1);
-      penLine(pen, 9, -62, 15, -10, penColor(second, 0.65), 1);
+      drawTunic(pen, second, -70, -3, 18, true);
+      penPath(pen, [['M', -15, -65], ['Q', -20, -39, -20, -8]], null, penColor(second, 1.28, 0.65), 1.2);
+      penPath(pen, [['M', 12, -63], ['Q', 18, -37, 20, -7]], null, penColor(second, 0.58, 0.8), 1.1);
+      penLine(pen, -20, -7, 20, -7, penColor(second, 1.18, 0.65), 1);
       return;
     }
     if (hasGear(gear, 'rags')) {
-      const rags = [[-18, -67], [18, -67], [21, -37], [13, -31], [8, -38], [2, -30], [-5, -37], [-13, -30], [-21, -38]];
-      penPoly(pen, rags, penColor(second, 0.9), penColor(second, 0.45), 1);
+      drawTunic(pen, second, -70, -31, 20, false);
+      penPath(pen, [['M', -13, -55], ['L', 2, -58], ['L', 5, -45], ['L', -10, -42], ['Z']],
+        penColor(second, 0.72, 0.8), penColor(second, 0.42), 0.7);
+      penLine(pen, -9, -53, 1, -55, penColor(second, 1.25, 0.55), 0.7);
       return;
     }
     const armored = ['mail', 'plate', 'scale', 'leather', 'hide'].some(name => hasGear(gear, name));
-    if (!armored) return;
-    const metal = hasGear(gear, 'leather') || hasGear(gear, 'hide') ? second : [125, 133, 135];
-    const cuirass = [[-17, -69], [17, -69], [20, -43], [12, -34], [-13, -34], [-20, -43]];
-    penPoly(pen, cuirass, penGradient(pen, -20, -69, 20, -34, metal), penColor(metal, 0.42), 1);
+    if (!armored) {
+      drawTunic(pen, second, -72, -35, 19, false);
+      return;
+    }
+    drawTunic(pen, second, -70, -34, 18, false);
+    const leather = hasGear(gear, 'leather') && !hasGear(gear, 'mail');
+    const metal = leather ? second : [125, 135, 138], edge = penColor(metal, 0.42);
+    penPath(pen, [
+      ['M', -17, -70], ['C', -23, -65, -22, -52, -18, -43], ['Q', -12, -35, 0, -35],
+      ['Q', 14, -35, 20, -44], ['C', 23, -55, 21, -66, 15, -71], ['Q', 0, -76, -17, -70], ['Z']
+    ], penGradient(pen, -22, -73, 22, -35, metal), edge, 1);
     if (hasGear(gear, 'scale')) {
-      for (let y = -62; y < -39; y += 6) {
-        for (let x = -13; x <= 13; x += 7) {
-          penEllipse(pen, x + (y % 12 ? 2 : 0), y, 3, 2, penColor(metal, 1.15), penColor(metal, 0.55), 0.6);
+      for (let row = 0; row < 5; row++) {
+        const y = -64 + row * 6;
+        for (let col = 0; col < 5; col++) {
+          const x = -14 + col * 7 + (row % 2 ? 3 : 0);
+          penPath(pen, [
+            ['M', x - 3, y], ['Q', x, y + 5, x + 3, y], ['Q', x, y - 2, x - 3, y], ['Z']
+          ], penColor(metal, 0.82 + (col % 2) * 0.18), penColor(metal, 0.48), 0.55);
+          penLine(pen, x - 2, y, x + 1, y + 1, penColor([232, 236, 216], 1, 0.45), 0.55);
         }
       }
-    } else {
-      penLine(pen, 0, -66, 0, -37, penColor(metal, 1.3), 1);
-      for (const x of [-12, 12]) {
-        penEllipse(pen, x, -59, 1.5, 1.5, penColor([205, 184, 132]));
+    } else if (leather) {
+      for (let i = 0; i < 4; i++) {
+        const y = -62 + i * 7;
+        penPath(pen, [['M', -15, y], ['Q', 0, y + 3, 16, y - 1]], null, penColor(metal, i % 2 ? 0.62 : 1.2, 0.7), 0.8);
       }
+      for (const x of [-13, 13]) {
+        for (let i = 0; i < 3; i++) penEllipse(pen, x, -59 + i * 8, 1.1, 1.1, penColor([207, 184, 132]));
+      }
+    } else {
+      for (let row = 0; row < 6; row++) {
+        const y = -65 + row * 5;
+        for (let col = 0; col < 6; col++) {
+          const x = -15 + col * 6 + (row % 2 ? 3 : 0);
+          penPath(pen, [['M', x - 2.5, y], ['Q', x, y + 3.5, x + 2.5, y]], null, penColor(metal, row % 2 ? 1.15 : 0.72, 0.75), 0.65);
+        }
+      }
+      penPath(pen, [['M', -12, -68], ['Q', -17, -53, -11, -40]], null, penColor([239, 241, 219], 1, 0.72), 1.2);
+      penPath(pen, [['M', 10, -67], ['Q', 16, -53, 12, -41]], null, penColor(metal, 0.55, 0.8), 1);
     }
+    penPath(pen, [['M', -18, -41], ['Q', 0, -37, 19, -42], ['L', 18, -36], ['Q', 0, -32, -18, -36], ['Z']],
+      penColor(second, 0.62), penColor(second, 0.38), 0.8);
+    penPath(pen, [['M', -4, -40], ['L', 5, -40], ['L', 5, -34], ['L', -4, -34], ['Z']],
+      penColor([188, 151, 77]), penColor([70, 55, 35]), 0.7);
+    penLine(pen, -2, -38, 3, -38, penColor([244, 211, 127], 1, 0.8), 0.8);
   }
 
-  function drawHumanoid(pen, fig, main, second) {
-    const gear = gearList(fig), like = String(fig.like || '').toLowerCase();
-    const leftLeg = [[-16, -38], [-3, -38], [-5, -7], [-10, 0], [-21, 0], [-19, -30]];
-    penPoly(pen, leftLeg, penGradient(pen, -20, -38, -4, 0, second), penColor(second, 0.45), 1);
-    const rightLeg = [[3, -38], [16, -38], [19, -30], [21, 0], [10, 0], [5, -7]];
-    penPoly(pen, rightLeg, penGradient(pen, 4, -38, 20, 0, second), penColor(second, 0.45), 1);
-    penEllipse(pen, -13, -2, 9, 4, penColor(second, 0.42));
-    penEllipse(pen, 13, -2, 9, 4, penColor(second, 0.42));
-    const torso = [[-18, -72], [17, -72], [22, -43], [13, -32], [-14, -32], [-22, -44]];
-    penPoly(pen, torso, penGradient(pen, -22, -72, 22, -32, second), penColor(second, 0.42), 1);
-    penLine(pen, -18, -64, -29, -39, penColor(second, 0.8), 9);
-    penLine(pen, 18, -64, 29, -41, penColor(second, 0.8), 9);
-    penEllipse(pen, -29, -37, 5, 6, penGradient(pen, -34, -43, -24, -31, main));
-    penEllipse(pen, 29, -39, 5, 6, penGradient(pen, 24, -45, 34, -33, main));
-    penEllipse(pen, 0, -84, 12, 14, penGradient(pen, -12, -98, 12, -70, main), penColor(main, 0.45), 1);
-    if (like === 'kobold' || like === 'lizard' || like === 'hyena') {
-      penPoly(pen, [[-10, -91], [-17, -103], [-4, -96]], penColor(main, 0.85), penColor(main, 0.42), 1);
-      penPoly(pen, [[10, -91], [17, -103], [4, -96]], penColor(main, 0.85), penColor(main, 0.42), 1);
-      penEllipse(pen, 0, -78, 9, 6, penColor(main, 1.08));
-      penEllipse(pen, 0, -80, 2, 1.5, penColor(second, 0.5));
-    } else {
-      penEllipse(pen, -12, -84, 3, 5, penColor(main, 0.85));
-      penEllipse(pen, 12, -84, 3, 5, penColor(main, 0.85));
-    }
-    const eye = main[0] + main[1] + main[2] < 180 ? [210, 220, 190] : [ 30, 27, 24];
-    penEllipse(pen, -5, -86, 2, 1.5, penColor(eye));
-    penEllipse(pen, 5, -86, 2, 1.5, penColor(eye));
+  function drawHumanHead(pen, fig, main, second, gear, reptile = false) {
+    const race = String(fig.race || '').toLowerCase(), dark = penColor(main, 0.43);
+    const iris = reptile ? [213, 177, 70] : (main[0] + main[1] + main[2] < 180 ? [185, 199, 161] : [60, 50, 38]);
+    pen.save();
+    pen.translate(1, -80);
+    pen.scale(0.86, 0.86);
+    pen.translate(-1, 80);
     if (hasGear(gear, 'hood')) {
-      const hood = [[-15, -82], [-13, -98], [0, -105], [13, -98], [15, -82], [9, -91], [-9, -91]];
-      penPoly(pen, hood, penColor(second, 0.72), penColor(second, 0.4), 1);
-      penEllipse(pen, 0, -85, 9, 10, penColor(main, 0.95));
-      penEllipse(pen, -4, -86, 1.5, 1.2, penColor(eye));
-      penEllipse(pen, 4, -86, 1.5, 1.2, penColor(eye));
+      penPath(pen, [
+        ['M', -15, -80], ['C', -18, -94, -12, -105, 1, -107], ['C', 15, -105, 20, -94, 16, -79],
+        ['L', 10, -84], ['Q', 0, -94, -10, -84], ['Z']
+      ], penGradient(pen, -17, -107, 17, -79, second), penColor(second, 0.42), 1);
+    } else {
+      penPath(pen, [['M', -8, -91], ['Q', -16, -94, -13, -84], ['Q', -10, -80, -7, -84], ['Z']],
+        penGradient(pen, -15, -95, -7, -81, main), dark, 0.7);
+      penPath(pen, [['M', 11, -92], ['Q', 18, -95, 16, -84], ['Q', 13, -80, 10, -85], ['Z']],
+        penGradient(pen, 10, -95, 17, -81, main), dark, 0.7);
+      if (race === 'elf' || race === 'halfelf') {
+        penPath(pen, [['M', -9, -91], ['L', -18, -99], ['L', -12, -84], ['Z']], penColor(main, 0.9), dark, 0.6);
+        penPath(pen, [['M', 12, -91], ['L', 20, -99], ['L', 14, -84], ['Z']], penColor(main, 0.9), dark, 0.6);
+      }
+    }
+    penPath(pen, [
+      ['M', -8, -94], ['C', -10, -101, -3, -104, 5, -101], ['C', 13, -99, 16, -93, 13, -86],
+      ['C', 12, -81, 8, -78, 2, -79], ['C', -5, -79, -10, -84, -8, -94], ['Z']
+    ], penGradient(pen, -10, -103, 15, -79, main), dark, 0.9);
+    penPath(pen, [
+      ['M', -7, -86], ['Q', -2, -80, 5, -81], ['Q', 11, -82, 13, -87], ['Q', 7, -83, 1, -84], ['Q', -4, -83, -7, -86], ['Z']
+    ], penColor(main, 0.78, 0.55), null);
+    if (!hasGear(gear, 'hood') && !hasGear(gear, 'kettle') && !hasGear(gear, 'pot') && !hasGear(gear, 'nasal')) {
+      penPath(pen, [
+        ['M', -9, -94], ['Q', -7, -103, 3, -103], ['Q', 13, -102, 14, -93],
+        ['Q', 7, -97, 2, -95], ['Q', -3, -98, -9, -94], ['Z']
+      ], penGradient(pen, -8, -103, 13, -93, race === 'dwarf' ? [90, 70, 50] : second), penColor(second, 0.45), 0.7);
+      for (let i = 0; i < 4; i++) {
+        penPath(pen, [['M', -7 + i * 5, -98], ['Q', -4 + i * 5, -101, 0 + i * 5, -97]], null, penColor(second, 1.2, 0.55), 0.65);
+      }
+    }
+    if (reptile) {
+      penPath(pen, [
+        ['M', -7, -94], ['L', -15, -108], ['Q', -5, -103, 0, -96], ['Z']
+      ], penGradient(pen, -15, -108, 0, -94, [187, 174, 139]), [70, 65, 50], 0.7);
+      penPath(pen, [['M', 10, -94], ['L', 17, -106], ['Q', 18, -97, 13, -91], ['Z']],
+        penColor([187, 174, 139]), [70, 65, 50], 0.7);
+    }
+    drawEye(pen, -3.5, -89, 3.1, iris, -0.25);
+    drawEye(pen, 6.5, -89, 3.4, iris, 0.2);
+    penPath(pen, [['M', -7, -93], ['Q', -3, -96, 1, -93]], null, penColor(main, 0.38), 1.2);
+    penPath(pen, [['M', 3, -93], ['Q', 7, -96, 11, -92]], null, penColor(main, 0.38), 1.2);
+    penPath(pen, [
+      ['M', 2, -90], ['Q', 5, -87, 10, -86], ['L', 14, -84], ['Q', 8, -82, 3, -84], ['Z']
+    ], penColor(main, 1.08), dark, 0.55);
+    penPath(pen, [['M', 10, -84], ['Q', 12, -83, 13, -84]], null, penColor(main, 0.38), 0.65);
+    penPath(pen, [['M', -3, -82], ['Q', 4, -79, 11, -82]], null, penColor(main, 0.42), 0.9);
+    penPath(pen, [['M', 0, -81], ['Q', 5, -80, 9, -81]], null, penColor([177, 105, 91], 0.75, 0.65), 0.7);
+    if (reptile || race === 'orc') {
+      for (const x of [1, 7]) {
+        penPath(pen, [['M', x, -82], ['L', x + 1.5, -78], ['L', x + 3, -82], ['Z']], [226, 216, 184], [90, 85, 70], 0.45);
+      }
+    }
+    if (race === 'dwarf' || race === 'halfling') {
+      penPath(pen, [
+        ['M', -7, -84], ['Q', -5, -73, 3, -72], ['Q', 12, -74, 13, -84],
+        ['Q', 7, -80, 3, -82], ['Q', -2, -80, -7, -84], ['Z']
+      ], penGradient(pen, -6, -83, 12, -72, race === 'dwarf' ? [90, 70, 50] : second), penColor(second, 0.45), 0.7);
+      for (let i = 0; i < 3; i++) penLine(pen, -3 + i * 5, -80, -1 + i * 5, -74, penColor(second, 1.2, 0.55), 0.65);
+    }
+    if (hasGear(gear, 'nasal')) {
+      penPath(pen, [
+        ['M', -10, -96], ['Q', 1, -103, 13, -96], ['L', 11, -91], ['L', 5, -92], ['L', 3, -82],
+        ['L', -1, -82], ['L', -2, -92], ['L', -9, -91], ['Z']
+      ], penGradient(pen, -10, -102, 13, -82, [137, 145, 145]), penColor([50, 55, 56]), 0.8);
+      penLine(pen, -7, -96, 9, -96, penColor([229, 233, 216], 1, 0.7), 0.9);
     }
     if (hasGear(gear, 'horned')) {
-      penPoly(pen, [[-9, -94], [-20, -108], [-12, -91]], penColor([190, 178, 145]), [ 60, 55, 45], 1);
-      penPoly(pen, [[9, -94], [20, -108], [12, -91]], penColor([190, 178, 145]), [ 60, 55, 45], 1);
+      penPath(pen, [['M', -8, -96], ['Q', -19, -105, -20, -110], ['Q', -10, -106, -3, -98], ['Z']],
+        penGradient(pen, -20, -113, -3, -96, [190, 178, 145]), [60, 55, 45], 0.8);
+      penPath(pen, [['M', 9, -96], ['Q', 20, -105, 21, -110], ['Q', 12, -106, 4, -98], ['Z']],
+        penGradient(pen, 4, -98, 21, -113, [190, 178, 145]), [60, 55, 45], 0.8);
     }
     if (hasGear(gear, 'crown')) {
-      const crown = [[-12, -97], [-12, -108], [-6, -102], [0, -111], [6, -102], [12, -108], [12, -97]];
-      penPoly(pen, crown, penColor([218, 176, 70]), [112, 78, 30], 1);
+      penPath(pen, [
+        ['M', -11, -98], ['L', -12, -110], ['L', -6, -104], ['L', 0, -110], ['L', 6, -104],
+        ['L', 12, -110], ['L', 11, -97], ['Z']
+      ], penGradient(pen, -12, -113, 12, -97, [218, 176, 70]), [112, 78, 30], 0.9);
+      penLine(pen, -9, -100, 9, -100, penColor([250, 218, 125], 1, 0.8), 1);
     }
     if (hasGear(gear, 'kettle') || hasGear(gear, 'pot')) {
-      penEllipse(pen, 0, -102, 13, 5, penColor([ 80, 82, 80]), [ 40, 42, 42], 1);
-      penLine(pen, 12, -103, 20, -103, penColor([ 80, 82, 80]), 3);
+      penEllipse(pen, 1, -102, 15, 5, penGradient(pen, -14, -107, 16, -97, [90, 92, 90]), [40, 42, 42], 1);
+      penPath(pen, [['M', 14, -103], ['Q', 25, -105, 24, -96]], null, penColor([80, 82, 80]), 3);
+      penLine(pen, -10, -104, 10, -104, penColor([190, 190, 172], 1, 0.65), 1);
     }
-    drawArmor(pen, gear, second);
+    if (hasGear(gear, 'hood')) {
+      penPath(pen, [
+        ['M', -13, -96], ['Q', -15, -106, 1, -108], ['Q', 16, -106, 15, -94],
+        ['Q', 10, -99, 6, -96], ['Q', -2, -101, -13, -96], ['Z']
+      ], null, penColor(second, 1.15, 0.75), 1.2);
+    }
+    pen.restore();
+  }
+
+  function boneSegment(pen, a, b, width, bone) {
+    penLine(pen, a[0], a[1], b[0], b[1], penColor(bone, 0.42), width + 1.2);
+    penLine(pen, a[0], a[1], b[0], b[1], penGradient(pen, a[0] - width, a[1], b[0] + width, b[1], bone), width);
+    penLine(pen, a[0] - 0.5, a[1], b[0] - 0.5, b[1], penColor([239, 232, 204], 1, 0.62), 0.65);
+  }
+
+  function boneJoint(pen, x, y, radius, bone) {
+    penEllipse(pen, x, y, radius, radius * 0.78, penRadial(pen, x, y, radius * 1.4, bone), penColor(bone, 0.42), 0.65);
+    penLine(pen, x - radius * 0.45, y - radius * 0.2, x + radius * 0.25, y - radius * 0.45,
+      penColor([244, 237, 209], 1, 0.65), 0.6);
+  }
+
+  function drawSkeleton(pen, fig, main, second, gear) {
+    const bone = main, dark = penColor(main, 0.38);
+    penEllipse(pen, -17, 1, 13, 3, 'rgba(0,0,0,.25)');
+    penEllipse(pen, 14, 1, 13, 3, 'rgba(0,0,0,.25)');
+    const legs = [
+      [[-7, -36], [-16, -21], [-19, -5]], [[7, -36], [16, -22], [12, -5]]
+    ];
+    for (let i = 0; i < legs.length; i++) {
+      const p = legs[i];
+      boneSegment(pen, p[0], p[1], 3.1, bone);
+      boneSegment(pen, p[1], p[2], 2.5, bone);
+      boneJoint(pen, p[1][0], p[1][1], 3.4, bone);
+      boneJoint(pen, p[2][0], p[2][1], 2.8, bone);
+      const direction = i ? 1 : -1, x = p[2][0], toe = x + direction * 12;
+      penPath(pen, [
+        ['M', x - 3, -6], ['L', toe - 3, -2], ['Q', toe + 4, -1, toe + 4, 1], ['L', x - 4, 1], ['Z']
+      ], penGradient(pen, x - 4, -6, toe, 1, bone), dark, 0.7);
+      for (let toeIndex = 0; toeIndex < 3; toeIndex++) {
+        penLine(pen, toe - direction * toeIndex * 2, -1, toe + direction * 2, 0, dark, 0.65);
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const y = -67 + i * 5.4, reach = 19 - i * 1.2;
+      const left = [
+        ['M', -1, y], ['C', -reach * 0.35, y - 3, -reach * 0.92, y + 1, -reach, y + 8],
+        ['Q', -reach * 0.9, y + 11, -reach * 0.7, y + 10]
+      ];
+      const right = [
+        ['M', 1, y], ['C', reach * 0.35, y - 3, reach * 0.92, y + 1, reach, y + 8],
+        ['Q', reach * 0.9, y + 11, reach * 0.7, y + 10]
+      ];
+      penPath(pen, left, null, penColor(bone, 0.45), 3.2);
+      penPath(pen, left, null, penGradient(pen, -reach, y - 3, 0, y + 10, bone), 1.8);
+      penPath(pen, right, null, penColor(bone, 0.45), 3.2);
+      penPath(pen, right, null, penGradient(pen, 0, y - 3, reach, y + 10, bone), 1.8);
+      penPath(pen, [['M', -reach * 0.72, y + 2], ['Q', -reach * 0.9, y + 5, -reach * 0.94, y + 8]],
+        null, penColor([242, 235, 208], 1, 0.55), 0.65);
+      penPath(pen, [['M', reach * 0.72, y + 2], ['Q', reach * 0.9, y + 5, reach * 0.94, y + 8]],
+        null, penColor([242, 235, 208], 1, 0.55), 0.65);
+    }
+    boneSegment(pen, [0, -73], [0, -35], 3.2, bone);
+    for (let i = 0; i < 5; i++) boneJoint(pen, 0, -68 + i * 6, 1.8, bone);
+    penPath(pen, [
+      ['M', -16, -38], ['Q', -9, -43, 0, -38], ['Q', 9, -43, 16, -38],
+      ['L', 12, -28], ['Q', 7, -25, 3, -31], ['L', 0, -35], ['L', -3, -31], ['Q', -8, -25, -13, -29], ['Z']
+    ], penGradient(pen, -16, -43, 16, -26, bone), dark, 0.9);
+    penPath(pen, [['M', -10, -35], ['Q', -7, -31, -4, -35], ['Q', -7, -39, -10, -35], ['Z']], [40, 38, 34], null);
+    penPath(pen, [['M', 10, -35], ['Q', 7, -31, 4, -35], ['Q', 7, -39, 10, -35], ['Z']], [40, 38, 34], null);
+    const arms = [
+      [[-13, -70], [-25, -55], [-20, -41]], [[13, -70], [26, -55], [34, -43]]
+    ];
+    for (let i = 0; i < arms.length; i++) {
+      const p = arms[i];
+      boneSegment(pen, p[0], p[1], 2.7, bone);
+      boneSegment(pen, p[1], p[2], 2.2, bone);
+      boneJoint(pen, p[0][0], p[0][1], 3.1, bone);
+      boneJoint(pen, p[1][0], p[1][1], 3, bone);
+      boneJoint(pen, p[2][0], p[2][1], 2.5, bone);
+      for (let finger = 0; finger < 3; finger++) {
+        penLine(pen, p[2][0] + (finger - 1) * 1.5, p[2][1] + 1, p[2][0] + (finger - 1) * 2, p[2][1] + 5, bone, 0.8);
+      }
+    }
+    penPath(pen, [['M', -14, -71], ['Q', 0, -77, 14, -71]], null, penColor(bone, 0.45), 3);
+    penPath(pen, [['M', -14, -72], ['Q', 0, -78, 14, -72]], null, bone, 1.5);
+    penPath(pen, [
+      ['M', -9, -94], ['C', -12, -103, -4, -108, 5, -104], ['C', 14, -102, 17, -94, 13, -86],
+      ['L', 10, -80], ['L', 4, -78], ['L', -3, -80], ['L', -8, -86], ['Z']
+    ], penGradient(pen, -11, -108, 15, -78, bone), dark, 1);
+    penPath(pen, [['M', -7, -91], ['Q', -5, -97, 0, -93], ['Q', -3, -86, -8, -88], ['Z']], [15, 16, 17], null);
+    penPath(pen, [['M', 4, -93], ['Q', 10, -97, 12, -91], ['Q', 8, -86, 3, -89], ['Z']], [15, 16, 17], null);
+    penPath(pen, [['M', 2, -88], ['L', 6, -82], ['L', -1, -83], ['Z']], [25, 25, 24], null);
+    penPath(pen, [['M', -7, -82], ['Q', 2, -77, 11, -82], ['L', 9, -77], ['Q', 2, -73, -5, -78], ['Z']],
+      penColor(bone, 0.82), dark, 0.7);
+    for (let i = 0; i < 6; i++) {
+      const x = -5 + i * 3;
+      penPath(pen, [['M', x, -81], ['L', x + 2, -81], ['L', x + 1.5, -76], ['L', x + 0.3, -76], ['Z']],
+        [225, 216, 188], [105, 98, 82], 0.4);
+    }
+    penPath(pen, [['M', -5, -101], ['L', -1, -96], ['L', -4, -93]], null, penColor(main, 0.42), 0.7);
+    penPath(pen, [['M', 10, -99], ['L', 7, -95], ['L', 11, -92]], null, penColor(main, 0.42), 0.7);
     drawShield(pen, gear);
     drawWeapon(pen, gear);
   }
 
-  function drawQuadruped(pen, fig, main, second) {
-    const like = String(fig.like || '').toLowerCase();
-    penLine(pen, -29, -48, -48, -62, penColor(second, 0.75), 6);
-    penLine(pen, -47, -61, -53, -52, penColor(main, 0.7), 3);
-    const legs = [[-23, -34, -28, -2], [-9, -32, -12, 0], [12, -32, 10, 0], [25, -35, 30, -2]];
-    for (let i = 0; i < legs.length; i++) {
-      const p = legs[i];
-      penLine(pen, p[0], p[1], p[2], p[3], penGradient(pen, p[0] - 4, p[1], p[2] + 4, p[3], i % 2 ? second : main), 7);
-      penEllipse(pen, p[2], p[3], 6, 3, penColor(second, 0.48));
-    }
-    penEllipse(pen, -2, -47, 35, 21, penGradient(pen, -35, -68, 31, -26, main), penColor(main, 0.42), 1);
-    penEllipse(pen, -5, -38, 25, 10, penColor(second, 0.72));
-    penEllipse(pen, 27, -59, 18, 15, penGradient(pen, 12, -74, 43, -44, main), penColor(main, 0.42), 1);
-    penEllipse(pen, 40, -54, 12, 8, penColor(main, 1.08));
-    penEllipse(pen, 49, -55, 3, 2, penColor(second, 0.45));
-    if (like === 'frog' || like === 'toad') {
-      penEllipse(pen, 18, -75, 8, 7, penColor(main, 1.1));
-      penEllipse(pen, 35, -75, 8, 7, penColor(main, 1.1));
-      penEllipse(pen, 18, -76, 2, 2, penColor([218, 196,  90]));
-      penEllipse(pen, 35, -76, 2, 2, penColor([218, 196,  90]));
-    } else {
-      penPoly(pen, [[17, -69], [15, -86], [27, -73]], penColor(second, 0.8), penColor(main, 0.4), 1);
-      penPoly(pen, [[32, -71], [39, -85], [42, -67]], penColor(second, 0.8), penColor(main, 0.4), 1);
-      penEllipse(pen, 34, -62, 2.5, 2, penColor([225, 194,  90]));
-    }
-    penLine(pen, 8, -64, 19, -67, penColor(second, 0.65), 3);
+  function drawOgre(pen, fig, main, second, gear) {
+    const dark = penColor(main, 0.4), muscle = penColor(main, 1.18, 0.48);
+    penEllipse(pen, -22, 1, 18, 4, 'rgba(0,0,0,.3)');
+    penEllipse(pen, 18, 1, 18, 4, 'rgba(0,0,0,.3)');
+    organicLimb(pen, [[-13, -37], [-24, -21], [-21, -5]], [12, 9, 6],
+      penGradient(pen, -31, -38, -12, -4, main), dark, [203, 178, 119]);
+    organicLimb(pen, [[10, -37], [23, -22], [16, -5]], [13, 9, 6],
+      penGradient(pen, 4, -38, 27, -4, main), dark, [215, 187, 127]);
+    drawFoot(pen, -21, -4, -1, main, second);
+    drawFoot(pen, 16, -4, 1, main, second);
+    organicLimb(pen, [[-25, -70], [-38, -52], [-30, -35]], [10, 8, 5],
+      penGradient(pen, -39, -73, -26, -34, main), dark, [197, 169, 111]);
+    drawHand(pen, -30, -35, main, second, -1);
+    penPath(pen, [
+      ['M', -29, -72], ['C', -37, -80, -23, -88, -8, -82], ['C', 5, -91, 26, -84, 32, -72],
+      ['C', 38, -57, 29, -41, 18, -35], ['L', -18, -35], ['C', -31, -43, -36, -59, -29, -72], ['Z']
+    ], penGradient(pen, -34, -86, 34, -35, main), dark, 1.1);
+    penPath(pen, [
+      ['M', -23, -69], ['Q', -9, -79, 5, -70], ['Q', 17, -79, 28, -68],
+      ['Q', 17, -62, 5, -65], ['Q', -8, -61, -23, -69], ['Z']
+    ], penColor(main, 0.82, 0.65), null);
+    penPath(pen, [['M', -17, -60], ['Q', -4, -52, 15, -59]], null, muscle, 1.5);
+    penPath(pen, [['M', -13, -50], ['Q', 0, -44, 14, -50]], null, penColor(main, 0.62, 0.65), 1.1);
+    penPath(pen, [['M', 0, -61], ['L', 0, -39]], null, penColor(main, 0.58, 0.55), 1);
+    penPath(pen, [
+      ['M', -24, -37], ['L', -18, -29], ['L', -8, -32], ['L', 0, -27], ['L', 9, -32], ['L', 20, -28], ['L', 24, -38],
+      ['Q', 0, -32, -24, -37], ['Z']
+    ], penGradient(pen, -24, -38, 24, -27, second), penColor(second, 0.42), 0.9);
     for (let i = 0; i < 5; i++) {
-      penLine(pen, -23 + i * 10, -61, -19 + i * 10, -52, penColor(second, 0.55), 1);
+      penPath(pen, [['M', -18 + i * 9, -35], ['Q', -16 + i * 9, -31, -19 + i * 9, -28]], null, penColor(second, 1.2, 0.55), 0.8);
     }
+    penPath(pen, [['M', -20, -70], ['Q', -5, -58, 14, -68], ['L', 18, -60], ['Q', -2, -50, -24, -62], ['Z']],
+      penColor(second, 0.78, 0.85), penColor(second, 0.42), 0.8);
+    penPath(pen, [
+      ['M', -6, -91], ['C', -9, -101, 1, -106, 12, -101], ['C', 23, -98, 27, -89, 24, -82],
+      ['L', 17, -77], ['L', 4, -78], ['L', -5, -84], ['Z']
+    ], penGradient(pen, -7, -106, 25, -77, main), dark, 1);
+    penPath(pen, [['M', -5, -91], ['L', -15, -99], ['L', -10, -83], ['Z']], penColor(main, 0.9), dark, 0.8);
+    penPath(pen, [['M', 20, -91], ['L', 30, -97], ['L', 25, -83], ['Z']], penColor(main, 0.9), dark, 0.8);
+    drawEye(pen, 1, -89, 3.4, [202, 137, 60], -0.35);
+    drawEye(pen, 13, -89, 3.5, [202, 137, 60], 0.25);
+    penPath(pen, [['M', -4, -94], ['Q', 3, -98, 9, -93], ['L', 17, -94], ['Q', 10, -99, 2, -97], ['Z']],
+      penColor(main, 0.42), null);
+    penPath(pen, [
+      ['M', 5, -88], ['Q', 13, -85, 25, -85], ['L', 29, -81], ['Q', 18, -78, 7, -82], ['Z']
+    ], penColor(main, 1.1), dark, 0.7);
+    penPath(pen, [['M', 22, -82], ['Q', 26, -81, 27, -83]], null, dark, 0.8);
+    penPath(pen, [['M', 2, -78], ['Q', 12, -74, 22, -79]], null, penColor(main, 0.38), 1.2);
+    penPath(pen, [['M', 5, -78], ['Q', 1, -70, 5, -66], ['Q', 9, -72, 9, -78], ['Z']],
+      penGradient(pen, 2, -79, 9, -66, [231, 218, 178]), [105, 91, 66], 0.7);
+    penPath(pen, [['M', 16, -79], ['Q', 22, -72, 20, -67], ['Q', 15, -72, 12, -78], ['Z']],
+      penGradient(pen, 12, -79, 22, -67, [231, 218, 178]), [105, 91, 66], 0.7);
+    penPath(pen, [['M', -3, -83], ['Q', 4, -77, 12, -80]], null, penColor(second, 0.65, 0.7), 1.1);
+    organicLimb(pen, [[25, -70], [38, -53], [34, -43]], [11, 8, 5],
+      penGradient(pen, 19, -73, 40, -42, main), dark, [218, 188, 127]);
+    penPath(pen, [['M', 29, -60], ['Q', 36, -56, 39, -49]], null, muscle, 1.4);
+    drawHand(pen, 34, -43, main, second, 1);
+    if (hasGear(gear, 'mail') || hasGear(gear, 'plate') || hasGear(gear, 'scale')) drawArmor(pen, gear, second);
+    drawShield(pen, gear);
+    drawWeapon(pen, gear);
+  }
+
+  function drawKobold(pen, fig, main, second, gear) {
+    const dark = penColor(main, 0.4), scale = penColor(main, 1.2, 0.55);
+    penEllipse(pen, -17, 1, 13, 3, 'rgba(0,0,0,.25)');
+    penEllipse(pen, 17, 1, 13, 3, 'rgba(0,0,0,.25)');
+    organicLimb(pen, [[-8, -30], [-28, -22], [-42, -9], [-54, -4]], [5, 3.8, 2, 0.4],
+      penGradient(pen, -54, -4, -8, -30, main), dark, [202, 143, 90]);
+    for (let i = 0; i < 6; i++) {
+      penPath(pen, [['M', -17 - i * 5, -23 + i * 2.5], ['Q', -20 - i * 5, -20 + i * 2.5, -23 - i * 5, -21 + i * 2.5]],
+        null, scale, 0.65);
+    }
+    organicLimb(pen, [[-8, -31], [-21, -18], [-16, -5]], [6.5, 5, 3.2],
+      penGradient(pen, -25, -31, -12, -4, main), dark, [202, 143, 90]);
+    organicLimb(pen, [[7, -31], [21, -19], [15, -5]], [7, 5.2, 3.2],
+      penGradient(pen, 3, -31, 25, -4, main), dark, [211, 151, 90]);
+    drawFoot(pen, -16, -4, -1, main, second);
+    drawFoot(pen, 15, -4, 1, main, second);
+    organicLimb(pen, [[-10, -55], [-23, -43], [-18, -31]], [4.5, 3.5, 2.5],
+      penGradient(pen, -24, -56, -16, -30, main), dark);
+    drawHand(pen, -18, -31, main, second, -1);
+    penPath(pen, [
+      ['M', -13, -58], ['C', -18, -49, -14, -36, -7, -31], ['Q', 4, -27, 14, -34],
+      ['C', 20, -43, 18, -56, 11, -61], ['Q', -1, -65, -13, -58], ['Z']
+    ], penGradient(pen, -17, -63, 20, -29, main), dark, 0.9);
+    for (let i = 0; i < 4; i++) {
+      penPath(pen, [['M', -8 + i * 5, -53], ['Q', -5 + i * 5, -47, -8 + i * 5, -40]], null, scale, 0.7);
+    }
+    if (hasGear(gear, 'rags') || (!hasGear(gear, 'mail') && !hasGear(gear, 'leather') && !hasGear(gear, 'hide'))) {
+      drawTunic(pen, second, -57, -28, 15, false);
+    } else {
+      const metal = hasGear(gear, 'leather') || hasGear(gear, 'hide') ? second : [125, 135, 138];
+      penPath(pen, [
+        ['M', -12, -57], ['Q', 0, -63, 13, -56], ['L', 16, -39], ['Q', 2, -32, -10, -39], ['Z']
+      ], penGradient(pen, -14, -62, 17, -33, metal), penColor(metal, 0.42), 0.9);
+      for (let i = 0; i < 3; i++) penPath(pen, [['M', -8, -51 + i * 5], ['Q', 2, -47 + i * 5, 12, -51 + i * 5]],
+        null, penColor(metal, 1.2, 0.65), 0.7);
+    }
+    organicLimb(pen, [[11, -55], [25, -48], [34, -43]], [4.5, 3.5, 2.5],
+      penGradient(pen, 9, -57, 36, -42, main), dark, [211, 151, 90]);
+    drawHand(pen, 34, -43, main, second, 1);
+    penPath(pen, [
+      ['M', 3, -72], ['C', 3, -82, 12, -86, 21, -80], ['L', 34, -73], ['L', 39, -67],
+      ['Q', 29, -61, 18, -64], ['L', 8, -62], ['Z']
+    ], penGradient(pen, 3, -86, 39, -62, main), dark, 0.9);
+    penPath(pen, [['M', 5, -76], ['L', -4, -91], ['Q', 8, -85, 13, -77], ['Z']],
+      penGradient(pen, -4, -91, 13, -76, [190, 174, 137]), [70, 65, 50], 0.7);
+    penPath(pen, [['M', 18, -79], ['L', 24, -94], ['Q', 27, -82, 24, -75], ['Z']],
+      penGradient(pen, 18, -94, 27, -75, [190, 174, 137]), [70, 65, 50], 0.7);
+    drawEye(pen, 13, -73, 3.2, [218, 178, 70], -0.3);
+    drawEye(pen, 24, -72, 3.2, [218, 178, 70], 0.25);
+    penPath(pen, [['M', 10, -77], ['Q', 14, -80, 18, -76]], null, dark, 1.1);
+    penPath(pen, [['M', 27, -69], ['Q', 33, -68, 37, -67]], null, dark, 0.8);
+    penPath(pen, [['M', 20, -65], ['Q', 28, -61, 36, -65]], null, penColor(main, 0.38), 0.9);
+    for (const x of [25, 31]) penPath(pen, [['M', x, -65], ['L', x + 1, -61], ['L', x + 2.5, -65], ['Z']],
+      [230, 216, 178], [100, 85, 62], 0.45);
+    if (hasGear(gear, 'hood')) {
+      penPath(pen, [['M', 2, -75], ['Q', 4, -88, 18, -87], ['Q', 29, -84, 29, -75], ['Q', 17, -81, 2, -75], ['Z']],
+        penColor(second, 0.78), penColor(second, 0.42), 0.8);
+    }
+    if (hasGear(gear, 'kettle') || hasGear(gear, 'pot')) {
+      penEllipse(pen, 15, -84, 14, 4.5, penGradient(pen, 1, -89, 29, -79, [90, 92, 90]), [40, 42, 42], 1);
+      penPath(pen, [['M', 27, -85], ['Q', 38, -87, 36, -78]], null, penColor([80, 82, 80]), 2.5);
+    }
+    drawShield(pen, gear);
+    drawWeapon(pen, gear);
+  }
+
+  function drawHumanoid(pen, fig, main, second, identity) {
+    const gear = gearList(fig), like = String(fig.like || '').toLowerCase();
+    const id = identity && identity.id ? String(identity.id).toLowerCase() : '';
+    const tags = identity && identity.def && Array.isArray(identity.def.tags) ? identity.def.tags : [];
+    if (id === 'skeleton' || like === 'skeleton') {
+      drawSkeleton(pen, fig, main, second, gear);
+      return;
+    }
+    if (id === 'ogre' || tags.includes('ogre') || tags.includes('giant') || like === 'ogre') {
+      drawOgre(pen, fig, main, second, gear);
+      return;
+    }
+    if (like === 'kobold' || tags.includes('kobold')) {
+      drawKobold(pen, fig, main, second, gear);
+      return;
+    }
+    const race = String(fig.race || '').toLowerCase(), reptile = like === 'lizard' || like === 'hyena' || tags.includes('reptile');
+    const stocky = race === 'dwarf' || race === 'halfling', slender = race === 'elf' || race === 'halfelf';
+    pen.save();
+    if (stocky) pen.scale(1.08, 1);
+    else if (slender) pen.scale(0.94, 1);
+    penEllipse(pen, -17, 1, 13, 3, 'rgba(0,0,0,.25)');
+    penEllipse(pen, 15, 1, 13, 3, 'rgba(0,0,0,.25)');
+    if (reptile) {
+      organicLimb(pen, [[-10, -35], [-27, -26], [-40, -13], [-51, -5]], [5, 3.5, 1.8, 0.5],
+        penGradient(pen, -50, -5, -10, -35, main), penColor(main, 0.42), [180, 150, 105]);
+      for (let i = 0; i < 5; i++) penLine(pen, -18 - i * 6, -24 + i * 3, -21 - i * 6, -20 + i * 3, penColor(main, 1.2, 0.55), 0.7);
+    }
+    organicLimb(pen, [[-8, -38], [-17, -22], [-19, -5]], [8, 6, 4],
+      penGradient(pen, -22, -38, -8, -4, second), penColor(second, 0.43), [190, 166, 125]);
+    organicLimb(pen, [[-17, -22], [-19, -5]], [5.5, 3.8], penGradient(pen, -23, -22, -15, -4, main), penColor(main, 0.43));
+    organicLimb(pen, [[8, -38], [17, -23], [12, -5]], [8.5, 6, 4],
+      penGradient(pen, 5, -38, 22, -4, second), penColor(second, 0.43), [210, 184, 142]);
+    organicLimb(pen, [[17, -23], [12, -5]], [5.5, 3.8], penGradient(pen, 12, -23, 18, -4, main), penColor(main, 0.43));
+    drawFoot(pen, -19, -4, -1, main, second);
+    drawFoot(pen, 12, -4, 1, main, second);
+    organicLimb(pen, [[-14, -69], [-25, -56], [-20, -42]], [5.5, 4.2, 3],
+      penGradient(pen, -28, -70, -18, -41, second), penColor(second, 0.43));
+    organicLimb(pen, [[-25, -56], [-20, -42]], [4.2, 3], penGradient(pen, -28, -56, -17, -41, main), penColor(main, 0.43));
+    drawHand(pen, -20, -41, main, second, -1);
+    penPath(pen, [
+      ['M', -16, -73], ['C', -22, -68, -21, -53, -16, -43], ['Q', -9, -36, 0, -37],
+      ['Q', 12, -36, 18, -45], ['C', 22, -57, 20, -69, 13, -74], ['Q', 0, -78, -16, -73], ['Z']
+    ], penGradient(pen, -21, -76, 21, -36, main), penColor(main, 0.43), 0.9);
+    penPath(pen, [['M', -10, -67], ['Q', -2, -61, 10, -66]], null, penColor(main, 1.16, 0.42), 1.1);
+    organicLimb(pen, [[1, -77], [2, -81]], [5, 4], penGradient(pen, -3, -81, 7, -76, main), penColor(main, 0.43));
+    drawHumanHead(pen, fig, main, second, gear, reptile);
+    drawArmor(pen, gear, second);
+    organicLimb(pen, [[14, -69], [27, -56], [34, -43]], [5.5, 4.2, 3],
+      penGradient(pen, 10, -71, 35, -42, second), penColor(second, 0.43), [220, 190, 145]);
+    organicLimb(pen, [[27, -56], [34, -43]], [4.2, 3], penGradient(pen, 23, -56, 36, -42, main), penColor(main, 0.43));
+    drawHand(pen, 34, -43, main, second, 1);
+    penPath(pen, [['M', 12, -70], ['Q', 20, -66, 25, -59]], null, penColor(main, 1.18, 0.45), 1);
+    drawShield(pen, gear);
+    drawWeapon(pen, gear);
+    pen.restore();
+  }
+
+  function drawPaw(pen, x, y, direction, color, dark) {
+    penPath(pen, [
+      ['M', x - 5, y - 5], ['Q', x - 8, y - 1, x - 5, y + 2], ['L', x + direction * 10, y + 2],
+      ['Q', x + direction * 14, y + 1, x + direction * 12, y - 2], ['Q', x + direction * 5, y - 5, x - 5, y - 5], ['Z']
+    ], penGradient(pen, x - 6, y - 5, x + direction * 12, y + 2, color), penColor(dark, 0.55), 0.7);
+    for (let i = 0; i < 3; i++) {
+      const tx = x + direction * (5 + i * 2.5);
+      penLine(pen, tx, y - 1, tx + direction * 2, y + 1, penColor(dark, 0.8), 0.6);
+    }
+  }
+
+  function drawRat(pen, fig, main, second) {
+    const dark = penColor(main, 0.38), pink = mix(main, [218, 137, 145], 0.62);
+    penEllipse(pen, -17, 1, 15, 3, 'rgba(0,0,0,.25)');
+    penEllipse(pen, 20, 1, 14, 3, 'rgba(0,0,0,.25)');
+    organicLimb(pen, [[-28, -28], [-40, -21], [-50, -9], [-58, -3], [-63, -8]], [4, 3.2, 2.2, 1.1, 0.25],
+      penGradient(pen, -63, -8, -28, -28, pink), penColor([125, 70, 80]), [239, 177, 175]);
+    organicLimb(pen, [[-20, -28], [-27, -14], [-22, -4]], [7, 4.5, 2.8],
+      penGradient(pen, -28, -28, -18, -4, second), dark);
+    organicLimb(pen, [[15, -28], [23, -15], [19, -4]], [6, 4, 2.5],
+      penGradient(pen, 12, -28, 25, -4, second), dark);
+    organicLimb(pen, [[-12, -27], [-17, -14], [-12, -4]], [7, 4.5, 2.8],
+      penGradient(pen, -20, -27, -8, -4, main), dark, [132, 111, 91]);
+    organicLimb(pen, [[20, -28], [28, -15], [23, -4]], [6, 4, 2.5],
+      penGradient(pen, 16, -28, 30, -4, main), dark, [132, 111, 91]);
+    drawPaw(pen, -22, -4, -1, main, second);
+    drawPaw(pen, 19, -4, 1, main, second);
+    drawPaw(pen, -12, -4, 1, main, second);
+    drawPaw(pen, 23, -4, 1, main, second);
+    penPath(pen, [
+      ['M', -35, -29], ['C', -32, -43, -13, -48, 5, -42], ['C', 19, -41, 30, -35, 32, -27],
+      ['C', 22, -18, -12, -17, -35, -23], ['Z']
+    ], penGradient(pen, -35, -48, 32, -18, main), dark, 0.9);
+    penPath(pen, [
+      ['M', -31, -28], ['C', -34, -39, -22, -46, -10, -42], ['C', 2, -38, 2, -22, -12, -19],
+      ['C', -23, -18, -31, -22, -31, -28], ['Z']
+    ], penRadial(pen, -19, -32, 22, main), penColor(main, 0.48), 0.7);
+    penPath(pen, [
+      ['M', 19, -38], ['C', 22, -49, 34, -53, 43, -47], ['L', 56, -42], ['L', 62, -39],
+      ['Q', 52, -33, 39, -35], ['L', 27, -29], ['Z']
+    ], penGradient(pen, 20, -53, 61, -33, main), dark, 0.9);
+    penEllipse(pen, 23, -57, 9, 11, penGradient(pen, 15, -68, 31, -46, main), dark, 0.8);
+    penEllipse(pen, 38, -55, 8, 10, penGradient(pen, 31, -65, 45, -45, main), dark, 0.8);
+    penEllipse(pen, 23, -57, 5, 7, penColor(pink, 0.82, 0.75), null);
+    penEllipse(pen, 38, -55, 4.5, 6, penColor(pink, 0.82, 0.75), null);
+    drawEye(pen, 35, -46, 2.8, [40, 30, 24], -0.2);
+    drawEye(pen, 45, -45, 2.6, [40, 30, 24], 0.2);
+    penPath(pen, [['M', 56, -42], ['L', 63, -39], ['L', 56, -37], ['Z']], [40, 30, 28], null);
+    penPath(pen, [['M', 48, -37], ['Q', 54, -34, 59, -37]], null, dark, 0.7);
+    const whiskers = [[48, -41, 64, -49], [50, -40, 66, -41], [50, -39, 65, -32], [47, -38, 62, -28]];
+    for (const w of whiskers) penPath(pen, [['M', w[0], w[1]], ['Q', (w[0] + w[2]) / 2, w[1] - 2, w[2], w[3]]],
+      null, penColor([190, 177, 153], 1, 0.72), 0.55);
+    for (let i = 0; i < 13; i++) {
+      const x = -28 + (i % 7) * 8, y = -39 + Math.floor(i / 7) * 8 + (i % 3) * 2;
+      penPath(pen, [['M', x, y], ['Q', x + 2, y - 3, x + 5, y - 2]], null, penColor(main, i % 2 ? 0.62 : 1.2, 0.55), 0.65);
+    }
+  }
+
+  function drawWolf(pen, fig, main, second) {
+    const dark = penColor(main, 0.36), light = penColor(main, 1.18, 0.5);
+    penEllipse(pen, -25, 1, 16, 3, 'rgba(0,0,0,.27)');
+    penEllipse(pen, 28, 1, 17, 3, 'rgba(0,0,0,.27)');
+    penPath(pen, [
+      ['M', -29, -52], ['C', -39, -58, -48, -52, -53, -43], ['Q', -58, -47, -60, -39],
+      ['Q', -66, -38, -64, -31], ['Q', -69, -27, -63, -21], ['Q', -60, -14, -54, -18],
+      ['Q', -49, -13, -45, -21], ['Q', -38, -20, -38, -28], ['C', -33, -35, -29, -43, -29, -52], ['Z']
+    ], penGradient(pen, -66, -16, -29, -53, second), dark, 0.9);
+    penPath(pen, [
+      ['M', -34, -48], ['C', -44, -45, -53, -34, -57, -22], ['C', -49, -26, -42, -31, -34, -48], ['Z']
+    ], penColor(main, 0.68, 0.6), null);
+    for (let i = 0; i < 11; i++) {
+      const x = -35 - i * 2.8, y = -47 + i * 2.4;
+      penPath(pen, [['M', x, y], ['Q', x - 4, y + 4, x - 8, y + 6]],
+        null, penColor(i % 2 ? second : main, i % 2 ? 0.55 : 1.22, 0.72), 0.85);
+      if (i % 2 === 0) {
+        penPath(pen, [['M', x - 5, y + 3], ['Q', x - 9, y + 5, x - 10, y + 9], ['Q', x - 5, y + 7, x - 5, y + 3], ['Z']],
+          penColor(main, 0.82, 0.65), null);
+      }
+    }
+    const legs = [
+      { p: [[-21, -43], [-30, -29], [-34, -16], [-38, -5]], c: second, d: -1 },
+      { p: [[17, -44], [27, -30], [34, -17], [38, -5]], c: second, d: 1 },
+      { p: [[-12, -42], [-4, -28], [-9, -16], [-15, -4]], c: main, d: -1 },
+      { p: [[25, -43], [36, -29], [34, -16], [29, -4]], c: main, d: 1 }
+    ];
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i], p = leg.p, ankle = p[p.length - 1];
+      organicLimb(pen, p, [7, 5.2, 4, 2.8],
+        penGradient(pen, p[0][0] - 6, p[0][1], ankle[0] + 5, ankle[1], leg.c), dark, i > 1 ? light : null);
+      penPath(pen, [
+        ['M', p[1][0] - 2, p[1][1]], ['Q', p[1][0] + 2, p[1][1] + 3, p[2][0] - 1, p[2][1]]
+      ], null, penColor(leg.c, 1.18, 0.5), 0.8);
+      drawPaw(pen, ankle[0], ankle[1], leg.d, leg.c, second);
+    }
+    penPath(pen, [
+      ['M', -36, -53], ['C', -29, -65, -9, -67, 8, -60], ['C', 20, -62, 30, -57, 32, -47],
+      ['C', 25, -36, 4, -34, -15, -38], ['C', -27, -39, -36, -44, -36, -53], ['Z']
+    ], penGradient(pen, -36, -67, 32, -35, main), dark, 1);
+    for (let i = 0; i < 8; i++) {
+      const x = -29 + i * 6, top = -68 - (i % 3) * 2;
+      penPath(pen, [
+        ['M', x, -59], ['Q', x - 2, -64, x, top], ['Q', x + 4, -64, x + 6, -59],
+        ['Q', x + 2, -61, x, -59], ['Z']
+      ], penGradient(pen, x, top, x + 6, -58, i % 2 ? main : second), dark, 0.55);
+      penPath(pen, [['M', x + 1, -60], ['Q', x + 2, -65, x + 1, top + 3]], null, light, 0.65);
+    }
+    penPath(pen, [
+      ['M', 19, -59], ['C', 21, -73, 31, -82, 42, -79], ['L', 57, -70], ['L', 65, -65],
+      ['Q', 55, -57, 42, -59], ['L', 29, -51], ['Z']
+    ], penGradient(pen, 20, -82, 65, -57, main), dark, 1);
+    penPath(pen, [['M', 28, -78], ['L', 25, -96], ['L', 38, -82], ['Z']], penColor(main, 0.9), dark, 0.8);
+    penPath(pen, [['M', 42, -79], ['L', 49, -95], ['L', 53, -76], ['Z']], penColor(main, 0.9), dark, 0.8);
+    penPath(pen, [['M', 29, -81], ['L', 28, -90], ['L', 34, -82], ['Z']], penColor(second, 0.8), null);
+    penPath(pen, [['M', 45, -80], ['L', 49, -89], ['L', 50, -78], ['Z']], penColor(second, 0.8), null);
+    drawEye(pen, 39, -72, 3.1, [218, 178, 70], -0.25);
+    drawEye(pen, 50, -70, 3, [218, 178, 70], 0.2);
+    penPath(pen, [['M', 35, -76], ['Q', 40, -79, 45, -75]], null, dark, 1.1);
+    penPath(pen, [['M', 47, -74], ['Q', 51, -77, 55, -72]], null, dark, 1.1);
+    penPath(pen, [['M', 58, -68], ['L', 66, -65], ['L', 59, -62], ['Z']], [30, 28, 26], null);
+    penPath(pen, [['M', 48, -61], ['Q', 56, -57, 63, -62]], null, dark, 0.9);
+    for (const x of [53, 58]) penPath(pen, [['M', x, -61], ['L', x + 1, -57], ['L', x + 2.5, -61], ['Z']],
+      [229, 218, 187], [100, 90, 72], 0.45);
+    for (let i = 0; i < 15; i++) {
+      const x = -28 + (i % 8) * 7, y = -54 + Math.floor(i / 8) * 9 + (i % 3) * 2;
+      penPath(pen, [['M', x, y], ['Q', x + 2, y - 4, x + 5, y - 2]], null, penColor(main, i % 2 ? 0.58 : 1.22, 0.5), 0.7);
+    }
+  }
+
+  function drawBeast(pen, fig, main, second, like) {
+    const dark = penColor(main, 0.38), frog = like === 'frog' || like === 'toad';
+    const bear = like === 'bear', boar = like === 'boar';
+    penEllipse(pen, -18, 1, 17, 3, 'rgba(0,0,0,.25)');
+    penEllipse(pen, 22, 1, 17, 3, 'rgba(0,0,0,.25)');
+    if (!frog && !bear) {
+      organicLimb(pen, [[-28, -40], [-43, -25], [-52, -12]], [4, 2.5, 0.5],
+        penGradient(pen, -52, -12, -28, -40, second), dark);
+    }
+    const legWidth = frog ? 9 : (bear ? 10 : 6);
+    const legs = frog ? [[-20, -25], [-30, -13], [-23, -4]] : [[-18, -36], [-25, -18], [-20, -4]];
+    const legs2 = frog ? [[15, -25], [27, -13], [21, -4]] : [[18, -36], [28, -18], [23, -4]];
+    organicLimb(pen, legs, [legWidth, legWidth * 0.65, 3], penGradient(pen, -30, -35, -15, -4, second), dark);
+    organicLimb(pen, legs2, [legWidth, legWidth * 0.65, 3], penGradient(pen, 12, -35, 30, -4, main), dark);
+    drawPaw(pen, legs[2][0], legs[2][1], -1, main, second);
+    drawPaw(pen, legs2[2][0], legs2[2][1], 1, main, second);
+    penPath(pen, [
+      ['M', -36, -35], ['C', -31, -53, -8, -59, 12, -51], ['C', 29, -50, 38, -41, 36, -29],
+      ['C', 22, -18, -15, -18, -36, -25], ['Z']
+    ], penGradient(pen, -36, -59, 36, -18, main), dark, 1);
+    if (frog) {
+      penPath(pen, [
+        ['M', 5, -48], ['C', 7, -65, 20, -72, 31, -63], ['L', 47, -54], ['Q', 38, -42, 20, -44], ['Z']
+      ], penGradient(pen, 6, -72, 47, -42, main), dark, 0.9);
+      penEllipse(pen, 17, -65, 8, 7, penColor(main, 1.12), dark, 0.7);
+      penEllipse(pen, 34, -62, 8, 7, penColor(main, 1.12), dark, 0.7);
+      drawEye(pen, 17, -66, 3.4, [218, 190, 70], -0.2);
+      drawEye(pen, 34, -63, 3.4, [218, 190, 70], 0.2);
+      penPath(pen, [['M', 22, -49], ['Q', 33, -43, 43, -50]], null, dark, 1);
+      for (let i = 0; i < 8; i++) penEllipse(pen, -25 + i * 7, -39 + (i % 2) * 5, 2, 1.4, penColor(second, 0.65, 0.55));
+      return;
+    }
+    const headX = bear ? 28 : 32, headY = bear ? -58 : -60;
+    penPath(pen, [
+      ['M', headX - 13, headY - 10], ['C', headX - 12, headY - 25, headX + 8, headY - 28, headX + 17, headY - 15],
+      ['L', headX + 31, headY - 8], ['Q', headX + 24, headY + 3, headX + 10, headY + 1], ['L', headX - 8, headY + 7], ['Z']
+    ], penGradient(pen, headX - 13, headY - 28, headX + 31, headY + 7, main), dark, 0.9);
+    if (bear) {
+      penEllipse(pen, headX - 7, headY - 23, 7, 7, penColor(main, 0.9), dark, 0.7);
+      penEllipse(pen, headX + 10, headY - 23, 7, 7, penColor(main, 0.9), dark, 0.7);
+    } else {
+      penPath(pen, [['M', headX - 8, headY - 18], ['L', headX - 10, headY - 34], ['L', headX + 2, headY - 20], ['Z']],
+        penColor(second, 0.85), dark, 0.7);
+      penPath(pen, [['M', headX + 8, headY - 19], ['L', headX + 15, headY - 33], ['L', headX + 17, headY - 15], ['Z']],
+        penColor(second, 0.85), dark, 0.7);
+    }
+    drawEye(pen, headX + 2, headY - 10, 3, [218, 178, 70], -0.2);
+    drawEye(pen, headX + 13, headY - 9, 3, [218, 178, 70], 0.2);
+    penPath(pen, [['M', headX + 25, headY - 8], ['L', headX + 33, headY - 5], ['L', headX + 25, headY - 2], ['Z']],
+      [30, 28, 26], null);
+    if (boar) {
+      penPath(pen, [['M', headX + 20, headY + 1], ['Q', headX + 28, headY + 10, headX + 31, headY + 2], ['Z']],
+        [230, 218, 184], [100, 90, 70], 0.6);
+      for (let i = 0; i < 9; i++) penLine(pen, -27 + i * 6, -51, -24 + i * 6, -63 - (i % 2) * 3, penColor(second, 0.7), 1);
+    }
+    for (let i = 0; i < 10; i++) {
+      const x = -28 + (i % 5) * 12, y = -43 + Math.floor(i / 5) * 9;
+      penPath(pen, [['M', x, y], ['Q', x + 3, y - 3, x + 6, y - 1]], null, penColor(main, 1.18, 0.45), 0.7);
+    }
+  }
+
+  function drawQuadruped(pen, fig, main, second, identity) {
+    const like = String(fig.like || (identity && identity.def && identity.def.fig && identity.def.fig.like) || '').toLowerCase();
+    const id = identity && identity.id ? String(identity.id).toLowerCase() : '';
+    if (like === 'rat' || id === 'rat') drawRat(pen, fig, main, second);
+    else if (like === 'wolf' || ['wolf', 'wilddog', 'worg', 'direwolf', 'hellhound'].includes(id)) drawWolf(pen, fig, main, second);
+    else drawBeast(pen, fig, main, second, like);
   }
 
   function drawManyLegs(pen, fig, main, second, spider) {
@@ -1170,28 +1906,55 @@ const View = (() => {
   }
 
   function drawSerpent(pen, fig, main, second, worm) {
-    pen.strokeStyle = penColor(main, 0.65);
-    pen.lineWidth = worm ? 13 : 16;
-    pen.lineCap = 'round';
-    pen.beginPath();
-    pen.moveTo(-42, -8);
-    pen.bezierCurveTo(-20, -42, 22, -5, 30, - 40);
-    pen.bezierCurveTo(36, -67, 4, - 70, 14, -88);
-    pen.stroke();
-    pen.strokeStyle = penColor(main, 1.18);
-    pen.lineWidth = worm ? 5 : 6;
-    pen.beginPath();
-    pen.moveTo(-40, -10);
-    pen.bezierCurveTo(-18, -39, 20, -7, 28, - 40);
-    pen.bezierCurveTo(33, -64, 7, -68, 14, -86);
-    pen.stroke();
-    penEllipse(pen, 15, -89, worm ? 10 : 13, worm ? 9 : 11, penGradient(pen, 3, -100, 27, -78, main), penColor(main, 0.4), 1);
-    penEllipse(pen, 10, -92, 2, 2, penColor([225, 205, 130]));
-    penEllipse(pen, 20, -92, 2, 2, penColor([225, 205, 130]));
+    const dark = penColor(main, 0.38), light = penColor(main, 1.25, 0.65), width = worm ? 9 : 15;
+    penEllipse(pen, 0, 1, 45, 5, 'rgba(0,0,0,.28)');
+    const outer = [
+      ['M', -43, -8], ['C', -43, -25, -8, -31, 23, -20], ['C', 45, -12, 34, 1, 5, 0],
+      ['C', -19, 1, -36, -2, -43, -8], ['Z']
+    ];
+    penPath(pen, outer, null, penColor(main, 0.42), width + 3);
+    penPath(pen, outer, null, penGradient(pen, -43, -30, 42, 0, main), width);
+    const inner = [
+      ['M', -29, -14], ['C', -20, -27, 12, -27, 26, -16], ['C', 34, -7, 13, -3, -5, -6],
+      ['C', -18, -7, -27, -10, -29, -14], ['Z']
+    ];
+    penPath(pen, inner, null, penColor(main, 0.45), width * 0.72);
+    penPath(pen, inner, null, penGradient(pen, -29, -27, 34, -3, main), width * 0.48);
+    const rising = [
+      ['M', 20, -19], ['C', 35, -39, 2, -54, 12, -72], ['C', 19, -84, 7, -88, 15, -96]
+    ];
+    penPath(pen, rising, null, penColor(main, 0.42), width + 2);
+    penPath(pen, rising, null, penGradient(pen, 35, -96, 2, -19, main), width - 2);
+    penPath(pen, [
+      ['M', 17, -22], ['C', 28, -39, 0, -53, 9, -70], ['C', 14, -80, 6, -86, 13, -93]
+    ], null, light, worm ? 1.5 : 2.2);
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, x = Math.cos(a) * 29, y = -13 + Math.sin(a) * 8;
+      penPath(pen, [['M', x - 3, y], ['Q', x, y - 3, x + 3, y]], null, i % 2 ? light : dark, 0.75);
+    }
+    for (let i = 0; i < 7; i++) {
+      const y = -30 - i * 8, x = 17 - Math.sin(i * 0.8) * 8;
+      penPath(pen, [['M', x - 4, y], ['Q', x, y - 3, x + 4, y]], null, light, 0.7);
+    }
+    penPath(pen, [
+      ['M', 3, -91], ['C', 4, -102, 16, -106, 25, -99], ['L', 39, -91], ['L', 42, -86],
+      ['Q', 29, -79, 16, -83], ['L', 5, -80], ['Z']
+    ], penGradient(pen, 3, -106, 42, -80, main), dark, 1);
+    penPath(pen, [['M', 7, -96], ['Q', 14, -102, 22, -96]], null, light, 1.1);
+    drawEye(pen, 14, -94, 3.2, [220, 188, 90], -0.25);
+    drawEye(pen, 26, -92, 3, [220, 188, 90], 0.2);
+    penPath(pen, [['M', 10, -98], ['Q', 15, -101, 20, -97]], null, dark, 1);
+    penPath(pen, [['M', 33, -87], ['Q', 38, -86, 41, -87]], null, dark, 0.8);
+    penPath(pen, [['M', 20, -83], ['Q', 29, -79, 38, -84]], null, dark, 0.9);
     if (!worm) {
-      penLine(pen, 22, -84, 34, -80, penColor(second), 2);
-      penLine(pen, 34, -80, 39, -84, penColor([190,  70,  60]), 1);
-      penLine(pen, 34, -80, 39, -76, penColor([190,  70,  60]), 1);
+      penPath(pen, [['M', 25, -82], ['Q', 23, -74, 27, -71], ['Q', 30, -77, 29, -83], ['Z']],
+        [232, 220, 184], [105, 92, 68], 0.55);
+      penPath(pen, [['M', 34, -83], ['Q', 35, -77, 38, -75], ['Q', 39, -80, 37, -84], ['Z']],
+        [232, 220, 184], [105, 92, 68], 0.55);
+      penPath(pen, [['M', 39, -84], ['L', 49, -80], ['L', 54, -83]], null, penColor([190, 70, 60]), 1);
+      penPath(pen, [['M', 49, -80], ['L', 55, -77]], null, penColor([190, 70, 60]), 0.8);
+    } else {
+      penPath(pen, [['M', 37, -84], ['L', 45, -81]], null, penColor(second), 0.8);
     }
   }
 
@@ -1514,35 +2277,154 @@ const View = (() => {
     pen.fillRect(x, y, w, h);
   }
 
+  function heroRecordOf(fig) {
+    if (!fig) return null;
+    if (fig.hero && typeof fig.hero === 'object') return fig.hero;
+    if (fig.record && typeof fig.record === 'object' && (fig.record.race || fig.record.eq)) return fig.record;
+    if (fig.race && fig.eq) return fig;
+    if (typeof fig.hero === 'string' && typeof G !== 'undefined' && G && Array.isArray(G.roster)) {
+      return G.roster.find(hero => hero.id === fig.hero) || null;
+    }
+    return null;
+  }
+
+  function explicitMonster(fig) {
+    if (typeof WORLD === 'undefined' || !WORLD.monsters) return null;
+    const table = WORLD.monsters;
+    const id = typeof fig.monster === 'string' ? fig.monster : (typeof fig.id === 'string' && table[fig.id] ? fig.id : '');
+    return id && table[id] && table[id].fig ? { id, def: table[id] } : null;
+  }
+
+  function shapeFamily(shape) {
+    const value = String(shape || '').toLowerCase();
+    if (['human', 'two legs', 'twolegs'].includes(value)) return 'humanoid';
+    if (['animal', 'four legs', 'fourlegs'].includes(value)) return 'quadruped';
+    if (value === 'snake') return 'serpent';
+    return value;
+  }
+
+  function colorKey(value) {
+    if (Array.isArray(value)) return value.map(part => Math.round(part)).join(',');
+    return String(value || '').toLowerCase();
+  }
+
+  function monsterIdentity(fig, shape, allowAnyShape = false) {
+    const explicit = explicitMonster(fig);
+    if (explicit) return explicit;
+    if (typeof WORLD === 'undefined' || !WORLD.monsters) return null;
+    const table = WORLD.monsters, family = shapeFamily(shape), like = String(fig.like || '').toLowerCase();
+    const main = colorKey(fig.colors && fig.colors.main), gear = gearList(fig).slice().sort().join('|');
+    const tall = Number(fig.tall), hasTall = isFinite(tall) && tall > 0, name = String(fig.name || '').toLowerCase();
+    let best = null, bestScore = -1;
+    const likeMatches = [];
+    for (const id of Object.keys(table)) {
+      const def = table[id], candidate = def && def.fig;
+      if (!candidate) continue;
+      if (!allowAnyShape && shapeFamily(candidate.shape) !== family) continue;
+      const candidateLike = String(candidate.like || '').toLowerCase();
+      if (like && candidateLike !== like) continue;
+      if (like) likeMatches.push({ id, def });
+      let score = 0, matches = 0, conflicts = 0;
+      if (candidate === fig) {
+        score += 8;
+        matches += 1;
+      }
+      if (like) {
+        score += 4;
+        matches += 1;
+      }
+      if (hasTall && isFinite(Number(candidate.tall))) {
+        if (Math.abs(tall - Number(candidate.tall)) < 0.0001) {
+          score += 4;
+          matches += 1;
+        } else conflicts += 1;
+      }
+      const candidateMain = colorKey(candidate.colors && candidate.colors.main);
+      if (main && candidateMain) {
+        if (main === candidateMain) {
+          score += 3;
+          matches += 1;
+        } else conflicts += 1;
+      }
+      const candidateGear = gearList(candidate).slice().sort().join('|');
+      if (gear && candidateGear) {
+        if (gear === candidateGear) {
+          score += 3;
+          matches += 1;
+        } else conflicts += 1;
+      }
+      if (name && String(def.name || '').toLowerCase() === name) {
+        score += 5;
+        matches += 1;
+      }
+      const exact = candidate === fig || (matches >= 2 && conflicts === 0);
+      const closeLike = like && matches >= 2 && conflicts <= 1 && score >= 7;
+      const closeBone = !like && matches >= 2 && conflicts <= 1 && score >= 7;
+      if ((exact || closeLike || closeBone) && score > bestScore) {
+        best = { id, def };
+        bestScore = score;
+      }
+    }
+    if (best) return best;
+    if (like && likeMatches.length === 1) return likeMatches[0];
+    return null;
+  }
+
   function figure(pen, fig, x, y, tall) {
     if (!pen || !fig || !isFinite(tall) || tall <= 0 || !isFinite(x) || !isFinite(y)) return;
-    const colors = fig.colors || {}, main = rgb(colors.main, [138, 116,  90]), second = rgb(colors.second, [ 70, 58, 46]);
-    const shape = String(fig.shape || 'humanoid').toLowerCase();
+    let source = fig;
+    if (source.fig && typeof source.fig === 'object' && !source.shape) source = Object.assign({}, source.fig, source);
+    const explicit = explicitMonster(source);
+    if (explicit && (!source.shape || !source.colors || !source.gear)) source = Object.assign({}, explicit.def.fig, source);
+    let shape = String(source.shape || '').toLowerCase();
+    const identity = monsterIdentity(source, shape, !source.shape);
+    if (!source.shape && identity && identity.def && identity.def.fig) shape = String(identity.def.fig.shape || '').toLowerCase();
+    if (!shape) shape = 'humanoid';
+    if (identity && identity.def && identity.def.fig && !source.gear && !source.eq &&
+        !source.weaponRef && !source.missileRef && identity.def.fig.gear) {
+      source = Object.assign({}, source, { gear: identity.def.fig.gear });
+    }
+    const hero = heroRecordOf(source), colors = source.colors || (hero && hero.colors) || {};
+    const defColors = identity && identity.def && identity.def.fig ? identity.def.fig.colors || {} : {};
+    let mainValue = colors.main || defColors.main, secondValue = colors.second || defColors.second;
+    if (hero) {
+      if (!colors.main) {
+        const race = String(hero.race || '').toLowerCase();
+        mainValue = race === 'dwarf' || race === 'halfling' ? [190, 137, 99] :
+          (race === 'elf' || race === 'halfelf' ? [220, 177, 137] : [211, 165, 126]);
+      }
+      if (!colors.second) secondValue = source.color || hero.color || secondValue;
+    } else if (source.color && !colors.main) secondValue = source.color;
+    if (hero && (!source.race || !source.cls)) source = Object.assign({}, hero, source);
+    const main = rgb(mainValue, hero ? [211, 165, 126] : [138, 116, 90]);
+    const second = rgb(secondValue, hero ? [70, 80, 100] : [70, 58, 46]);
     pen.save();
     pen.translate(x, y);
     pen.scale(tall / 100, tall / 100);
     pen.lineJoin = 'round';
     pen.lineCap = 'round';
-    const customObject = shape === 'object' && ['chest', 'stairs', 'fountain'].includes(fig.kind);
-    if (fig.shadow !== false && !customObject) penEllipse(pen, 0, 2, 30, 5, 'rgba(0,0,0,.25)');
-    if (shape === 'humanoid' || shape === 'human' || shape === 'two legs' || shape === 'twolegs') drawHumanoid(pen, fig, main, second);
-    else if (shape === 'quadruped' || shape === 'animal' || shape === 'four legs' || shape === 'fourlegs') {
-      drawQuadruped(pen, fig, main, second);
+    const customObject = shape === 'object' && ['chest', 'stairs', 'fountain'].includes(source.kind);
+    if (source.shadow !== false && !customObject) penEllipse(pen, 0, 2, 30, 5, 'rgba(0,0,0,.25)');
+    if (shape === 'humanoid' || shape === 'human' || shape === 'two legs' || shape === 'twolegs') {
+      drawHumanoid(pen, source, main, second, identity);
     }
-    else if (shape === 'spider') drawManyLegs(pen, fig, main, second, true);
-    else if (shape === 'centipede' || shape === 'many legs' || shape === 'manylegs') drawManyLegs(pen, fig, main, second, false);
-    else if (shape === 'insect' || shape === 'beetle') drawInsect(pen, fig, main, second);
-    else if (shape === 'bird' || shape === 'wings') drawBird(pen, fig, main, second);
-    else if (shape === 'serpent' || shape === 'snake' || shape === 'worm') drawSerpent(pen, fig, main, second, shape === 'worm');
-    else if (shape === 'blob' || shape === 'ball') drawBlob(pen, fig, main, second);
-    else if (shape === 'cube') drawCube(pen, fig, main, second);
-    else if (shape === 'orb') drawOrb(pen, fig, main, second);
-    else if (shape === 'plant') drawPlant(pen, fig, main, second);
-    else if (shape === 'hydra') drawHydra(pen, fig, main, second);
-    else if (shape === 'dragon') drawDragon(pen, fig, main, second);
-    else if (shape === 'elemental') drawElemental(pen, fig, main, second);
-    else if (shape === 'object') drawObject(pen, fig, main, second);
-    else drawHumanoid(pen, fig, main, second);
+    else if (shape === 'quadruped' || shape === 'animal' || shape === 'four legs' || shape === 'fourlegs') {
+      drawQuadruped(pen, source, main, second, identity);
+    }
+    else if (shape === 'spider') drawManyLegs(pen, source, main, second, true);
+    else if (shape === 'centipede' || shape === 'many legs' || shape === 'manylegs') drawManyLegs(pen, source, main, second, false);
+    else if (shape === 'insect' || shape === 'beetle') drawInsect(pen, source, main, second);
+    else if (shape === 'bird' || shape === 'wings') drawBird(pen, source, main, second);
+    else if (shape === 'serpent' || shape === 'snake' || shape === 'worm') drawSerpent(pen, source, main, second, shape === 'worm');
+    else if (shape === 'blob' || shape === 'ball') drawBlob(pen, source, main, second);
+    else if (shape === 'cube') drawCube(pen, source, main, second);
+    else if (shape === 'orb') drawOrb(pen, source, main, second);
+    else if (shape === 'plant') drawPlant(pen, source, main, second);
+    else if (shape === 'hydra') drawHydra(pen, source, main, second);
+    else if (shape === 'dragon') drawDragon(pen, source, main, second);
+    else if (shape === 'elemental') drawElemental(pen, source, main, second);
+    else if (shape === 'object') drawObject(pen, source, main, second);
+    else drawHumanoid(pen, source, main, second, identity);
     pen.restore();
   }
 
