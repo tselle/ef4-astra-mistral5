@@ -156,6 +156,20 @@ A function that can be refused returns `{ ok: true, … }` or `{ ok: false, why:
 
 `#` wall, `H` `B` houses, `T` tree, `F` fountain: all solid. `1` to `9` service doors: `map.locs['4']` is `'hall'`. `G` gate. `.` floor, `,` grass. `D` door, `L` locked door, `S` secret door. `<` `>` stairs: `map.stairs['>']` is `[map, x, y, dir]`. `a` to `z` floor with the event `map.ev.a`.
 
+## Generated adventures (stage 9 only)
+
+`js/generate.js` defines `const Generate`; `js/generate-*.js` extend this object AFTER it. No other globals, no page access, no top-level calls to other parts except data registration. The kit loads only CORE, ExchangeCheck and SAGA_FILE for this check, NOT Rules, WORLD or Exchange. Only seeded generation may use Generate.rng(seed), returning a Mulberry32 random function, instead of Rules.random. Keep all kit data immutable. `Generate.bands()` makes one fresh campaign file per complete tier, in increasing order, with `Generate.band(t)` (added later), and never installs it itself. `js/main.js` installs after saga, before library load.
+
+- `o = Generate.spec(t,i)` for tier t 1..5 and adventure i 1..10 gives `{t,i,id,code,theme,level,size,floors,seed}`. id `adv1_1`, code `T1-01`, level `4*t-3`, size 1..4 (small,medium,large,huge), floors 1/2/3/5. Seed 7919*t + 104729*i + 31*theme.length. Theme keys in order:
+  1. vermin fungus beasts bandits goblinoid swamp lycanthrope undead goblinoid undead
+  2. vermin beasts menagerie wizard lycanthrope swamp frozen giants demons dragon
+  3. beasts swamp elemental menagerie underdark devils giants undead dragon demons
+  4. beasts elemental menagerie frozen wizard underdark demons giants devils dragon
+  5. giants underdark dragon wizard demons devils undead giants dragon undead
+- `Generate.beasts[t]` is a dictionary of ordinary monster definitions by unique id `b1_...`. `Generate.pools[t][theme]` is an array of 3+ of those IDs, weakest first. `Generate.stories[t]` is an array in adventure order. Row `[i-1]` has strings `{name,place,dungeon,giver,trainer,relic,intro,victory,lose,blurb,rumor}`, plus `leaders:[{name,lore}]` in increasing depth (one per main quest), `fights:[string,string]` and `finds:[string,string]` for event prose. Last leader is the villain. All titles, towns and leaders unique across tiers.
+- `Generate.floor(o,d)` d=1..o.floors returns `{grid,traps,entry:[x,y],end:[x,y]}`. `grid` strings. `<` near entry, `>` near end except on last floor. Entry and end are adjacent plain floor arrivals for stairs, not stairs themselves. Letters a,b,c,d = fights; e = most distant fight (leader if quest floor); f = ordinary chest, g = chest guarded by e (holds side item on designated floor), h = hidden treasure behind secret. No other letters. `Generate.town(o,place,home,entry)` returns `{map,arrival:[x,y]}` with stairs to first floor's entry, gate to region home; `arrival` is back from dungeon. `Generate.region(o,ids,place)` takes roaming monster IDs and returns `{map,home:[x,y]}`. Maps as EXCHANGE §6. IDs `${o.id}_town`, `${o.id}_wild`, `${o.id}_d${d}`.
+- `Generate.populate(file,o,d)` returns a complete dungeon map except `stairs`, `grid` and `traps`. It adds definitions of its leaders, quests, quest items to file; main quests `${o.id}_q${d}` on all floors except d=1 of huge. Side quests `${o.id}_s${d}` on floor 1 and (huge only) floor 4. File already has `defs:{monsters,items:{}}` and `quests:{}`. No other mutations. `Generate.band(t)` builds the file and all modules, linking these pieces and stair destinations. Files must be self-contained, no references into saga maps or non-core items.
+
 ## The look
 
 Background `#0d0e13`, panels `#171922` and `#1f222d`, text `#e9e2cf`, quiet text `#a89f8a`, gold `#e3b54a`, main buttons `#c8502c`, good `#7fb069`, bad `#d9584a`, magic `#b9a5e2`. Serif type: `Georgia, 'Palatino Linotype', serif`.
