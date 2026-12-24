@@ -645,6 +645,7 @@ const Battle = (() => {
       entry.number = numbers[entry.id];
     }
     const foes = entries.map(entry => makeMonster(entry.id, entry.def, entry.number, totals[entry.id]));
+    for (const f of foes) f.casts = f.cast && f.cast.list ? copy(f.cast.list) : {};
     api.b = {
       arena: options.arena || 'dungeon', surprise: options.surprise === 'party' || options.surprise === 'foe' ? options.surprise : null,
       round: 0, order: [], turn: -1, fighters: heroes.concat(foes), blocks: {}, result: null, broken: false
