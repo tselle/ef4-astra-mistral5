@@ -103,4 +103,29 @@ document.addEventListener('click', event => {
   if (action && !button.disabled) action(button);
 });
 
+const typingTarget = target => {
+  if (!target) return false;
+  return target.isContentEditable || (typeof target.matches === 'function' && target.matches('input, textarea, select'));
+};
+
+document.addEventListener('keydown', event => {
+  if (typingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+  const key = String(event.key || '').toLowerCase();
+  if (!key) return;
+  if (key === 'arrowup' || key === 'arrowdown' || key === 'arrowleft' || key === 'arrowright') event.preventDefault();
+  if (event.repeat || (typeof Play.held === 'function' && Play.held(key))) return;
+  Play.key(key);
+  if (typeof Play.hold === 'function') Play.hold(key);
+});
+
+document.addEventListener('keyup', event => {
+  if (typeof Play.release === 'function') Play.release(String(event.key || '').toLowerCase());
+});
+window.addEventListener('blur', () => {
+  if (typeof Play.releaseAll === 'function') Play.releaseAll();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && typeof Play.releaseAll === 'function') Play.releaseAll();
+});
+
 Screens.title();

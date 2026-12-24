@@ -396,3 +396,212 @@ canvas { max-width: 100%; }
   #company { padding: 10px; }
   .hero-card { padding: 10px; }
 }
+
+/* The playing screen keeps the view, commands and journal in one reachable frame. */
+#game {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 28%);
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(100px, 22%);
+  grid-template-areas:
+    'hud hud'
+    'stage cmdbar'
+    'stage log'
+    'stage minimap';
+  gap: 8px;
+  padding: 10px;
+  overflow: hidden;
+}
+#hud {
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 4px 6px;
+  background: linear-gradient(180deg, #20232d, #171922);
+  border: 1px solid #51483a;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 #e3b54a12;
+  font-size: .82rem;
+}
+#hud .hud-place { color: var(--gold); font-weight: 700; }
+#hud .hud-facing { color: var(--text); }
+#hud .hud-clock,
+#hud .hud-gold { color: var(--quiet); }
+#hud .hud-separator { color: #756749; }
+#hud .health-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name value' 'track track';
+  flex: 1 1 120px;
+  gap: 2px 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--quiet);
+  font-size: .7rem;
+  line-height: 1.1;
+}
+#hud .health-name { grid-area: name; max-width: none; overflow-wrap: anywhere; }
+#hud .health-track {
+  grid-area: track;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 8px;
+  overflow: hidden;
+  background: #0d0e13;
+  border: 1px solid #756749;
+  border-radius: 2px;
+}
+#hud .health-fill { display: block; height: 100%; background: var(--good); }
+#hud .health-value { grid-area: value; white-space: nowrap; }
+#hud .health-bar.is-dead .health-fill { background: var(--bad); }
+#hud .health-bar.is-dead .health-name,
+#hud .health-bar.is-dead .health-value { color: var(--bad); }
+#stage {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0d0e13;
+  border: 1px solid #51483a;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #e3b54a0d;
+}
+#stage canvas {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+#cmdbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+#cmdbar button {
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 7px;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #303541, #1d212b);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px #0d0e13, inset 0 1px 0 #e3b54a12;
+  font-size: .78rem;
+  line-height: 1.1;
+  touch-action: manipulation;
+}
+#cmdbar button.cmd-move {
+  border-color: #e09a72;
+  background: linear-gradient(180deg, #d65a32, #b94326);
+  color: #fff4e4;
+  font-weight: 700;
+}
+#cmdbar button.cmd-turn { color: #e9e2cf; }
+#cmdbar button.cmd-action { color: var(--quiet); }
+#cmdbar button:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#cmdbar button.cmd-move:hover:not(:disabled) { color: #fff4e4; }
+#cmdbar button:active:not(:disabled) { transform: translateY(1px); }
+#log {
+  min-width: 0;
+  min-height: 0;
+  padding: 7px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border: 1px solid #51483a;
+  border-top-color: #756749;
+  border-radius: 3px;
+  font-size: .78rem;
+  line-height: 1.35;
+  scrollbar-color: #756749 #171922;
+}
+#log .log-line { padding: 2px 0; border-bottom: 1px solid #ffffff05; }
+#minimap {
+  display: block;
+  justify-self: center;
+  align-self: center;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid #756749;
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+.map-dialog,
+.journal-dialog,
+.menu-dialog { min-width: 0; }
+.map-canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 60vh;
+  max-height: 60dvh;
+  margin: 0 auto 12px;
+  background: var(--panel);
+  border: 1px solid #756749;
+  image-rendering: pixelated;
+}
+.map-names { margin: 0; padding-left: 22px; color: var(--quiet); }
+.map-names li { margin: 4px 0; }
+.journal-dialog h3,
+.map-dialog h3 { color: var(--gold); }
+.journal-entry,
+.journal-day { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid #51483a; }
+.journal-entry h4,
+.journal-day h4 { margin: 0 0 5px; color: var(--text); }
+.journal-entry p,
+.journal-day p { margin-bottom: 6px; }
+
+/* A narrow upright phone puts the whole command bar under the view. */
+@media (max-width: 650px) {
+  #game {
+    grid-template-columns: minmax(0, 1fr) minmax(108px, 38%);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(124px, 25%);
+    grid-template-areas:
+      'hud hud'
+      'stage stage'
+      'cmdbar cmdbar'
+      'log minimap';
+    gap: 6px;
+    padding: 6px;
+  }
+  #hud { gap: 3px 8px; padding: 3px; font-size: .72rem; }
+  #hud .health-bar { flex-basis: 105px; font-size: .64rem; }
+  #hud .health-name { max-width: 62px; }
+  #hud .health-track { width: 42px; height: 7px; }
+  #cmdbar { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+  #cmdbar button { min-height: 40px; padding: 4px 2px; font-size: .68rem; }
+  #log { padding: 5px; font-size: .7rem; }
+}
+
+/* In landscape the view spans the left side; commands and log share the right. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #game {
+    grid-template-columns: minmax(0, 2fr) minmax(160px, .8fr) minmax(90px, .4fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(82px, 29%);
+    grid-template-areas:
+      'hud hud hud'
+      'stage cmdbar cmdbar'
+      'stage log minimap';
+    gap: 6px;
+    padding: 6px;
+  }
+  #hud { gap: 2px 8px; padding: 2px 4px; font-size: .7rem; }
+  #hud .health-bar { flex-basis: 68px; font-size: .58rem; }
+  #hud .health-name { max-width: none; }
+  #hud .health-track { width: 100%; height: 5px; }
+  #hud .health-value { font-size: .56rem; }
+  #cmdbar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  #cmdbar button { min-height: 40px; padding: 3px 4px; font-size: .66rem; }
+  #log { padding: 5px; font-size: .66rem; }
+}
