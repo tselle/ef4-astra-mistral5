@@ -873,3 +873,105 @@ canvas { max-width: 100%; }
   #packs { gap: 10px; }
   #packs > .pack-card { padding: 10px; }
 }
+
+/* The character sheet is a scrollable page with compact, labelled controls. */
+#dialog.sheet-open { max-width: 960px; }
+#dialog .sheet-content { min-width: 0; }
+.sheet-section {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #51483a;
+  border-radius: 4px;
+  background: #171922;
+}
+.sheet-heading { margin: 0 0 8px; color: var(--gold); font-size: 1rem; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sheet-figure {
+  display: block;
+  flex: 0 0 120px;
+  width: 120px;
+  height: 150px;
+  background: var(--panel-light);
+  border: 1px solid #756749;
+}
+.sheet-identity { flex: 1 1 240px; min-width: 0; }
+.sheet-identity p { margin: 3px 0; }
+.sheet-name { margin: 0 0 5px; color: var(--text); font-size: 1.35rem; }
+.sheet-kind, .sheet-level, .sheet-experience { color: var(--quiet); }
+.sheet-level { color: var(--gold); }
+.sheet-message, .sheet-readonly {
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  background: var(--panel-light);
+  white-space: pre-wrap;
+}
+.sheet-abilities, .sheet-stats, .sheet-saves, .sheet-skill-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 5px 12px;
+}
+.sheet-ability, .sheet-stat, .sheet-save, .sheet-skill {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+.sheet-label { color: var(--quiet); }
+.sheet-value { color: var(--text); text-align: right; }
+.sheet-stat[data-stat="ac"] .sheet-value,
+.sheet-stat[data-stat="thac0"] .sheet-value,
+.sheet-stat[data-stat="attacks"] .sheet-value { color: var(--gold); }
+.sheet-saves { margin-top: 8px; }
+.sheet-skills { margin-top: 10px; margin-bottom: 0; }
+.sheet-equipment-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.sheet-equipment, .sheet-pack-item, .sheet-spell {
+  min-width: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+.sheet-equipment { display: grid; grid-template-columns: minmax(70px, .6fr) minmax(0, 1fr); gap: 3px 8px; }
+.sheet-equipment .sheet-controls { grid-column: 1 / -1; }
+.sheet-item-name { min-width: 0; overflow-wrap: anywhere; }
+.sheet-description { margin: 3px 0; font-size: .84rem; }
+.sheet-item-heading h4 { margin: 0; color: var(--text); }
+.sheet-pack-item { margin-bottom: 8px; }
+.sheet-chance { margin: 3px 0; color: var(--magic); }
+.sheet-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; min-width: 0; margin-top: 5px; }
+#dialog .sheet-content button {
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #303541, #1d212b);
+  color: var(--text);
+  font-size: .82rem;
+}
+#dialog .sheet-content button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+#dialog .sheet-content button:disabled { opacity: .45; cursor: not-allowed; }
+.sheet-reason { flex: 1 1 100%; color: var(--bad); font-size: .78rem; }
+.sheet-spell-level > p { margin: 3px 0 6px; }
+.sheet-spell { display: grid; grid-template-columns: minmax(130px, 1fr) auto auto; gap: 4px 10px; align-items: center; }
+.sheet-spell .sheet-controls { grid-column: 1 / -1; }
+.sheet-prepared, .sheet-ready { color: var(--quiet); font-size: .82rem; white-space: nowrap; }
+.sheet-ready { color: var(--magic); }
+.sheet-order-list p { margin: 3px 0; color: var(--quiet); }
+.sheet-order-list .sheet-current { color: var(--gold); }
+.sheet-actions { position: sticky; bottom: 0; padding-top: 8px; background: var(--panel); }
+#hud .health-bar[data-sheet-hero] { cursor: pointer; border-radius: 3px; }
+#hud .health-bar[data-sheet-hero]:hover,
+#hud .health-bar[data-sheet-hero]:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.hero-name[data-sheet-hero] { cursor: pointer; }
+.hero-name[data-sheet-hero]:hover,
+.hero-name[data-sheet-hero]:focus-visible { color: var(--gold); outline: 1px solid var(--gold); outline-offset: 2px; }
+
+@media (max-width: 650px) {
+  #dialog.sheet-open { max-width: calc(100% - 16px); }
+  .sheet-equipment-list { grid-template-columns: minmax(0, 1fr); }
+  .sheet-spell { grid-template-columns: minmax(0, 1fr); }
+  .sheet-prepared, .sheet-ready { white-space: normal; }
+  .sheet-figure { flex-basis: 96px; width: 96px; height: 120px; }
+  #dialog .sheet-content button { flex: 1 1 90px; }
+}

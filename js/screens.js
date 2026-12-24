@@ -61,7 +61,19 @@ const Screens = (() => {
     const card = make('article', '', { class: 'hero-card', 'data-hero': hero.id });
     const heading = make('div', '', { class: 'hero-heading' });
     if (number) heading.append(make('span', number + '.', { class: 'march-number' }));
-    heading.append(make('h3', hero.name, { class: 'hero-name' }));
+    const name = make('h3', hero.name, {
+      class: 'hero-name', 'data-sheet-hero': hero.id, tabindex: '0',
+      'aria-label': 'Open ' + hero.name + ' character sheet'
+    });
+    name.addEventListener('click', () => {
+      if (typeof Sheet !== 'undefined' && Sheet && typeof Sheet.open === 'function') Sheet.open(hero.id);
+    });
+    name.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (typeof Sheet !== 'undefined' && Sheet && typeof Sheet.open === 'function') Sheet.open(hero.id);
+    });
+    heading.append(name);
     heading.append(make('span', raceName(hero) + ' · ' + className(hero), { class: 'hero-kind' }));
     card.append(heading);
     const stats = make('div', '', { class: 'hero-stats' });

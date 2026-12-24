@@ -66,6 +66,19 @@ const Play = (() => {
     return typeof Dialog !== 'undefined' && !!Dialog.open;
   }
 
+  function battleActive() {
+    if (typeof Battle !== 'undefined' && Battle && Battle.b && !Battle.b.result) return true;
+    return typeof BattleView !== 'undefined' && BattleView && !!BattleView.active;
+  }
+
+  function openSheet(heroId) {
+    if (!G || !heroId || dialogOpen()) return null;
+    if (api.busy && !battleActive()) return null;
+    if (typeof Sheet === 'undefined' || !Sheet || typeof Sheet.open !== 'function') return null;
+    stopHold();
+    return Sheet.open(heroId);
+  }
+
   function stopHold() {
     holdToken += 1;
     holdActive = false;
@@ -194,7 +207,9 @@ const Play = (() => {
       const percent = Math.max(0, Math.min(100, hp * 100 / max));
       const health = make('div', '', {
         class: 'health-bar' + (hero.dead || hp <= 0 ? ' is-dead' : ''),
-        'data-hero': hero.id || '', role: 'meter', 'aria-label': (hero.name || 'Hero') + ' health',
+        'data-hero': hero.id || '', 'data-sheet-hero': hero.id || '', role: 'meter',
+        'aria-label': (hero.name || 'Hero') + ' health', tabindex: '0',
+        title: 'Open ' + (hero.name || 'Hero') + ' character sheet',
         'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(Math.max(0, hp))
       });
       const fill = make('span', '', { class: 'health-fill' });
@@ -204,6 +219,12 @@ const Play = (() => {
         make('span', '', { class: 'health-track' }, [fill]),
         make('span', hp + ' / ' + max, { class: 'health-value' })
       );
+      health.addEventListener('click', () => openSheet(hero.id));
+      health.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        openSheet(hero.id);
+      });
       children.push(health);
     }
     hud.replaceChildren(...children);
@@ -359,6 +380,7 @@ const Play = (() => {
       wireOverlandClick();
       if (typeof WildView !== 'undefined' && WildView && typeof WildView.draw === 'function') WildView.draw();
     } else if (typeof View !== 'undefined' && View && typeof View.draw === 'function') View.draw();
+    if (typeof Sheet !== 'undefined' && Sheet && typeof Sheet.refresh === 'function') Sheet.refresh();
     updateCommands();
   }
 
@@ -1612,7 +1634,13 @@ const Play = (() => {
 
   function key(key, fromRepeat = false) {
     key = normalize(key);
-    if (!key || !G || !gameShowing() || dialogOpen() || api.busy) return null;
+    if (!key || !G || !gameShowing() || dialogOpen()) return null;
+    if (/^[1-6]$/.test(key)) {
+      if (api.busy && !battleActive()) return null;
+      const id = G.party && G.party[Number(key) - 1];
+      return id ? openSheet(id) : null;
+    }
+    if (api.busy) return null;
     if (!Game.able().length) return defeatWithBusy();
     if (HOLD_KEYS.has(key) && held(key) && !fromRepeat) return null;
     if (!HOLD_KEYS.has(key)) stopHold();
@@ -1672,6 +1700,22 @@ const Play = (() => {
     };
     innWithPoison.playPoison = true;
     Adventure.inn = innWithPoison;
+  }
+
+  /* BattleView captures keys on document; number keys still open a read-only sheet. */
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', event => {
+      const pressed = normalize(event.key), target = event.target;
+      if (!/^[1-6]$/.test(pressed) || !battleActive() || !gameShowing() || dialogOpen()) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target && (target.isContentEditable || typeof target.matches === 'function' &&
+        target.matches('input, textarea, select'))) return;
+      const id = G && G.party && G.party[Number(pressed) - 1];
+      if (!id) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openSheet(id);
+    }, true);
   }
 
   Object.assign(api, {
