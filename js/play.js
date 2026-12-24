@@ -28,6 +28,7 @@ const Play = (() => {
       }
       log.scrollTop = log.scrollHeight;
     }
+    if (map && !map.overland && typeof View !== 'undefined' && typeof View.draw === 'function') View.draw();
   }
 
   async function start(isNew) {
