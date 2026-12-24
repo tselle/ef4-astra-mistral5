@@ -311,7 +311,7 @@ const Play = (() => {
   }
 
   function refresh() {
-    if (!G) return;
+    if (!G || typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
     ensureCommands();
     const m = World.map(), dir = direction();
     refreshHud(m, dir);
@@ -392,6 +392,185 @@ const Play = (() => {
     return lines;
   }
 
+  function dialogTell(title, text) {
+    if (typeof Dialog === 'undefined' || !Dialog || typeof Dialog.tell !== 'function') return Promise.resolve(null);
+    return Dialog.tell(title, text);
+  }
+
+  function dialogAsk(title, text, buttons, fallback = buttons[0][1]) {
+    if (typeof Dialog === 'undefined' || !Dialog || typeof Dialog.ask !== 'function') return Promise.resolve(fallback);
+    return Dialog.ask(title, text, buttons);
+  }
+
+  function monsterDef(id) {
+    return typeof WORLD !== 'undefined' && WORLD && WORLD.monsters ? WORLD.monsters[id] || null : null;
+  }
+
+  function monsterName(id) {
+    const def = monsterDef(id);
+    return def && def.name ? def.name : String(id);
+  }
+
+  function markFightSeen(groups) {
+    if (!G) return;
+    if (!G.bestiary) G.bestiary = {};
+    const ids = new Set();
+    for (const group of Array.isArray(groups) ? groups : []) {
+      if (!group || !group[0] || ids.has(group[0])) continue;
+      const id = group[0];
+      ids.add(id);
+      const old = G.bestiary[id] && typeof G.bestiary[id] === 'object' ? G.bestiary[id] : {};
+      G.bestiary[id] = Object.assign({}, old, { seen: old.seen || 1, fought: num(old.fought) + 1, slain: num(old.slain) });
+    }
+  }
+
+  function fightContent(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    const summary = list.map(group => {
+      const raw = group && group.length > 1 ? group[1] : '?';
+      return monsterName(group && group[0]) + ' × ' + String(raw === undefined || raw === null ? '?' : raw);
+    }).join('; ');
+    if (typeof document === 'undefined' || !document || typeof make !== 'function') return summary || 'Monsters appear.';
+    const content = make('div', '', { class: 'fight-enemies' });
+    for (const group of list) {
+      const id = group && group[0], def = monsterDef(id), raw = group && group.length > 1 ? group[1] : '?';
+      const count = String(raw === undefined || raw === null ? '?' : raw), name = monsterName(id);
+      const row = make('div', '', { class: 'fight-enemy', 'data-monster': String(id) });
+      const canvas = make('canvas', '', {
+        width: '120', height: '140', class: 'fight-figure', role: 'img', 'aria-label': name + ' figure',
+        'data-monster': String(id)
+      });
+      let pen = null;
+      try { pen = canvas.getContext && canvas.getContext('2d'); } catch (error) { pen = null; }
+      if (pen && typeof View !== 'undefined' && View && typeof View.figure === 'function') {
+        const fig = Object.assign({ shape: 'humanoid', tall: 6, colors: { main: '#8a6a52', second: '#4a3a32' } },
+          def && def.fig ? def.fig : {}, { monster: id });
+        const tall = Math.max(48, Math.min(96, num(fig.tall, 6) * 18));
+        try { View.figure(pen, fig, 60, 130, tall); } catch (error) { /* The name and count remain readable. */ }
+      }
+      row.append(canvas, make('p', name + ' × ' + count, { class: 'fight-count' }));
+      content.append(row);
+    }
+    if (!list.length) content.append(make('p', 'Monsters appear.'));
+    return content;
+  }
+
+  function fightRewardLines(got) {
+    const reward = got || {}, items = Array.isArray(reward.items) ? reward.items : [], lines = [];
+    lines.push(num(reward.xp) + ' experience.');
+    lines.push(num(reward.gold) + ' gold.');
+    if (!items.length) lines.push('No items were recovered.');
+    for (const entry of items) {
+      const name = entry && entry.name ? entry.name : itemName(entry && entry.ref);
+      const to = entry && entry.to ? entry.to : 'the ground';
+      lines.push(to === 'the ground' ? name + ' remains on the ground.' : to + ' takes ' + name + '.');
+    }
+    const trainers = Game.party().filter(hero => typeof Rules.canTrain === 'function' && Rules.canTrain(hero));
+    lines.push(trainers.length ? trainers.map(hero => hero.name || 'Hero').join(', ') + ' can train now.' :
+      'Nobody can train now.');
+    return lines;
+  }
+
+  function reportDeed(event) {
+    if (!G || !event || !event.quest) return;
+    const quest = typeof WORLD !== 'undefined' && WORLD.quests ? WORLD.quests[event.quest] : null;
+    const name = quest && quest.name ? quest.name : event.quest;
+    Game.say(name + ' is worth reporting in the hall.', 'good');
+  }
+
+  function eventForLetter(letter) {
+    const m = World.map();
+    return letter !== null && letter !== undefined && m && m.ev && m.ev[letter] ? m.ev[letter] : null;
+  }
+
+  function poisonSnapshot() {
+    return Game.party().map(hero => ({
+      hero, poison: hero.poison && typeof hero.poison === 'object' ? Object.assign({}, hero.poison) : hero.poison
+    }));
+  }
+
+  function applyPoison(snapshot) {
+    if (!G) return [];
+    const prior = Array.isArray(snapshot) ? snapshot : [], lines = [];
+    for (const hero of Game.party()) {
+      let poison = hero.poison;
+      if (!poison) {
+        const old = prior.find(entry => entry && entry.hero === hero);
+        if (old) poison = old.poison;
+      }
+      if (!poison || num(poison.at, Infinity) > num(G.time)) continue;
+      if (!hero.dead && num(hero.hp) > -10) {
+        Adventure.harm(hero, 20);
+        lines.push((hero.name || 'Hero') + ' takes 20 hit points from poison.');
+      }
+      hero.poison = null;
+      if (own(hero, 'poisoned')) hero.poisoned = false;
+    }
+    for (const line of lines) Game.say(line, 'bad');
+    return lines;
+  }
+
+  function rollSurprise(event, options) {
+    const e = event || {}, opts = Object.assign({}, options || {});
+    const partyRoll = Rules.d(6), foeRoll = Rules.d(6);
+    const partySurprised = e.hidden ? partyRoll <= 3 : partyRoll <= 2;
+    /* A positive modifier makes the monsters easier for the company to surprise. */
+    const foeSurprised = !e.hidden && foeRoll - num(e.surprise) <= 2;
+    let surprise = null;
+    if (partySurprised !== foeSurprised) surprise = partySurprised ? 'foe' : 'party';
+    opts.surprise = surprise;
+    return { options: opts, choice: !partySurprised && foeSurprised, partyRoll, foeRoll };
+  }
+
+  async function prepareFight(options, event) {
+    const roll = rollSurprise(event, options);
+    if (roll.choice) {
+      const choice = await dialogAsk('Surprise', event ? 'You see them first. Attack or step back?' :
+        'Monsters appear. Attack or step back?', [['Attack', 'attack'], ['Step back', 'step']]);
+      if (choice === 'step' || choice === 'Step back' || choice === 'step back' || choice === 'Step Back' ||
+        choice === 'back' || choice === 'Back' || choice === 'leave' || choice === 'Leave') {
+        Game.say(event ? 'You step back; the encounter remains.' : 'You step back.', '');
+        return null;
+      }
+    }
+    if (roll.options.surprise === 'foe') Game.say('The company is surprised.', 'bad');
+    else if (roll.options.surprise === 'party') Game.say('The company strikes first.', 'good');
+    return roll.options;
+  }
+
+  async function encounter(result) {
+    const m = World.map(), event = eventForLetter(result.letter);
+    if (!event) {
+      Game.say('The encounter is no longer there.', 'bad');
+      return null;
+    }
+    await dialogTell('Encounter', event.text || describeResult(result));
+    const options = await prepareFight({ arena: event.arena || (m && m.arena) || 'dungeon' }, event);
+    if (!options) return null;
+    return api.fight(event.mons, options, result.letter);
+  }
+
+  async function wanderingFight(groups, options) {
+    const group = groups && !Array.isArray(groups) && groups.mons ? groups.mons : groups;
+    if (!group) return null;
+    const prepared = await prepareFight(options, null);
+    if (!prepared) return null;
+    return api.fight(group, prepared, null);
+  }
+
+  async function afterStep() {
+    applyPoison();
+    const groups = Adventure.wander();
+    if (!G || !Game.able().length) {
+      if (G) await showDefeat();
+      return;
+    }
+    if (groups) {
+      const m = World.map();
+      await wanderingFight(groups, { arena: (m && m.arena) || 'dungeon' });
+    }
+  }
+
   function lockButtons(result) {
     const m = World.map(), able = Game.able(), buttons = [];
     if (m && m.keyItem && Game.has(m.keyItem)) buttons.push(['Use the key', 'key']);
@@ -422,12 +601,15 @@ const Play = (() => {
     const mod = Adventure.module();
     const text = mod && mod.lose ? mod.lose : 'The company can go no farther.';
     Game.say(text, 'bad');
-    const choice = await Dialog.ask('Defeat', text, [['Load', 'load'], ['Title', 'title']]);
+    const choice = await dialogAsk('Defeat', text, [['Load', 'load'], ['Title', 'title']], null);
     if (choice === 'load' || choice === 'Load') {
-      if (typeof Screens !== 'undefined' && typeof Screens.saves === 'function') await Screens.saves('load');
-      else await loadLatest();
-    } else if (choice === 'title' || choice === 'Title') Screens.title();
-    else Game.say('The company has fallen.', 'bad');
+      if (typeof Screens !== 'undefined' && Screens && typeof Screens.saves === 'function') await Screens.saves('load');
+      else if (typeof Screens !== 'undefined' && Screens && typeof Screens.show === 'function') await loadLatest();
+      else Game.say('There are no saved journeys to continue.', 'bad');
+    } else if (choice === 'title' || choice === 'Title') {
+      if (typeof Screens !== 'undefined' && Screens && typeof Screens.title === 'function') Screens.title();
+      else Game.say('The company has fallen.', 'bad');
+    } else Game.say('The company has fallen.', 'bad');
   }
 
   async function defeatWithBusy() {
@@ -446,39 +628,87 @@ const Play = (() => {
     return null;
   }
 
+  function wonBattle(end) {
+    return !!end && (end === true || end.result === 'win');
+  }
+
+  async function fight(groups, options, letter) {
+    if (!G) return { result: null, slain: [] };
+    if (letter === undefined) letter = null;
+    const oldBusy = api.busy;
+    api.busy = true;
+    stopHold();
+    try {
+      options = options || {};
+      markFightSeen(groups);
+      api.refresh();
+      await dialogTell('Fight', fightContent(groups));
+      const end = await BattleView.run(groups, options);
+      if (!end) return end;
+      if (end.result === 'win') {
+        const got = Adventure.won(letter, end.slain || []), lines = fightRewardLines(got);
+        for (const line of lines) Game.say(line, 'good');
+        reportDeed(eventForLetter(letter));
+        Game.save('auto');
+        await dialogTell('Victory', lines.join(' '));
+      } else if (end.result === 'lose') {
+        await showDefeat();
+      } else {
+        Game.say(letter === null ? 'The company steps back.' : 'The company steps back; the encounter remains.', 'bad');
+      }
+      return end;
+    } finally {
+      api.busy = oldBusy;
+      api.refresh();
+    }
+  }
+
   async function openChest(result) {
     const event = eventFor(result);
-    const choice = await Dialog.ask('Chest', event.text || describeResult(result), [
-      ['Open', 'open'], ['Leave it', 'leave']
-    ]);
-    const opening = choice === 'open' || choice === 'Open' || choice === 'yes' || choice === true;
-    if (!opening) {
-      Game.say('You leave the chest.');
+    let guardTried = false;
+    while (G) {
+      const choice = await dialogAsk('Chest', event.text || describeResult(result), [
+        ['Open', 'open'], ['Leave it', 'leave']
+      ]);
+      const opening = choice === 'open' || choice === 'Open' || choice === 'yes' || choice === true;
+      if (!opening) {
+        Game.say('You leave the chest.');
+        return;
+      }
+      const got = Adventure.open(result.letter) || { ok: false, why: 'The chest cannot be opened.' };
+      if (got.ok === false) {
+        const why = got.why || (got.guard ? 'Its guard is still standing.' : 'The chest cannot be opened.');
+        Game.say(why, 'bad');
+        if (got.guard) {
+          if (guardTried) return;
+          guardTried = true;
+          const end = await encounter({ type: 'fight', letter: got.guard });
+          if (!wonBattle(end) || !G || !Game.able().length) return;
+          continue;
+        }
+        return;
+      }
+      const reward = rewardText(got, 'The chest is empty.');
+      const kind = num(got.gold) > 0 || (Array.isArray(got.items) && got.items.length) ? 'good' : '';
+      Game.say(reward, kind);
+      const hurt = hurtLines(got.hurt, event.trap);
+      for (const line of hurt) Game.say(line, 'bad');
+      reportDeed(event);
+      Game.save('auto');
+      await dialogTell('Chest', [reward].concat(hurt).join(' '));
+      if (G && !Game.able().length) await showDefeat();
       return;
     }
-    const got = Adventure.open(result.letter) || { ok: false, why: 'The chest cannot be opened.' };
-    if (got.ok === false) {
-      const why = got.why || (got.guard ? 'Its guard is still standing.' : 'The chest cannot be opened.');
-      Game.say(why, 'bad');
-      return;
-    }
-    const reward = rewardText(got, 'The chest is empty.');
-    const kind = num(got.gold) > 0 || (Array.isArray(got.items) && got.items.length) ? 'good' : '';
-    Game.say(reward, kind);
-    const hurt = hurtLines(got.hurt, event.trap);
-    for (const line of hurt) Game.say(line, 'bad');
-    Game.save('auto');
-    await Dialog.tell('Chest', [reward].concat(hurt).join(' '));
-    if (G && !Game.able().length) await showDefeat();
   }
 
   async function readEvent(result) {
     const event = eventFor(result);
-    await Dialog.tell('Event', event.text || describeResult(result));
+    await dialogTell('Event', event.text || describeResult(result));
     const got = Adventure.collect(result.letter) || { gold: 0, items: [] };
     const reward = rewardText(got, 'Nothing was hidden here.');
     const kind = num(got.gold) > 0 || (Array.isArray(got.items) && got.items.length) ? 'good' : '';
     Game.say(reward, kind);
+    reportDeed(event);
     Game.save('auto');
   }
 
@@ -582,6 +812,7 @@ const Play = (() => {
         return;
       }
       if (result.type === 'service') await Town.visit(result.service);
+      else if (result.type === 'fight') await encounter(result);
       else if (result.type === 'chest') await openChest(result);
       else if (result.type === 'text') await readEvent(result);
       else if (result.type === 'trap') {
@@ -590,8 +821,10 @@ const Play = (() => {
         else Game.say('The ' + result.trap + ' trap springs, but nobody is hurt.', 'good');
         if (G && !Game.able().length) await showDefeat();
       } else if (result.type === 'locked') await openLocked(result);
-      else if (result.type === 'step') await takeGround(result);
-      else Game.say(describeResult(result));
+      else if (result.type === 'step') {
+        await takeGround(result);
+        await afterStep();
+      } else Game.say(describeResult(result));
     } finally {
       api.busy = false;
       api.refresh();
@@ -634,14 +867,40 @@ const Play = (() => {
     return found;
   }
 
+  async function campAttack(result, poisonBefore) {
+    const oldBusy = api.busy;
+    api.busy = true;
+    try {
+      api.refresh();
+      applyPoison(poisonBefore);
+      if (G && !Game.able().length) {
+        await showDefeat();
+        return result;
+      }
+      const m = World.map();
+      await wanderingFight(result.mons, { arena: (m && m.arena) || 'dungeon' });
+    } catch (error) {
+      Game.say(error && error.message ? error.message : 'The camp fight could not be completed.', 'bad');
+    } finally {
+      api.busy = oldBusy;
+      api.refresh();
+    }
+    return result;
+  }
+
   function camp() {
     stopHold();
     if (!G) return null;
     if (!Game.able().length) return defeatWithBusy();
     const before = Game.party().map(hero => ({ hero, hp: num(hero.hp) })), started = num(G.time);
-    const result = Adventure.camp();
+    const poisonBefore = poisonSnapshot(), result = Adventure.camp();
+    if (result && result.mons) {
+      Game.say(result.why || 'Something attacks the camp.', 'bad');
+      return campAttack(result, poisonBefore);
+    }
     if (!result || result.ok === false) {
       Game.say(result && result.why ? result.why : 'You cannot camp here.', 'bad');
+      if (num(G.time) !== started) applyPoison(poisonBefore);
     } else {
       const elapsed = Math.max(0, num(G.time) - started), slept = elapsed || 480;
       const duration = slept === 480 ? 'eight hours' : slept + ' minutes';
@@ -653,10 +912,11 @@ const Play = (() => {
       }
       if (healed.length) for (const line of healed) Game.say(line, 'good');
       else Game.say('The company rests; nobody needed healing.');
+      applyPoison(poisonBefore);
       Game.save('auto');
     }
     api.refresh();
-    if (G && !Game.able().length) defeatWithBusy();
+    if (G && !Game.able().length) return defeatWithBusy();
     return result;
   }
 
@@ -858,8 +1118,20 @@ const Play = (() => {
     api.refresh();
   }
 
+  /* The inn rests through Adventure; keep delayed poison on the same rest clock. */
+  if (typeof Adventure !== 'undefined' && Adventure && typeof Adventure.inn === 'function' && !Adventure.inn.playPoison) {
+    const originalInn = Adventure.inn;
+    const innWithPoison = function() {
+      const snapshot = poisonSnapshot(), answer = originalInn.apply(this, arguments);
+      if (answer && answer.ok) applyPoison(snapshot);
+      return answer;
+    };
+    innWithPoison.playPoison = true;
+    Adventure.inn = innWithPoison;
+  }
+
   Object.assign(api, {
-    start, refresh, key, happen, hold, release, releaseAll: stopHold, held,
+    start, refresh, key, happen, fight, hold, release, releaseAll: stopHold, held,
     map: showMap, journal, menu, search, camp, drawMap
   });
   return api;
