@@ -44,8 +44,26 @@ const Spells = (() => {
   const squareDistance = (a, b) => Math.hypot(num(a.x) - num(b.x), num(a.y) - num(b.y));
   const key = (x, y) => x + ',' + y;
   const statusOf = f => {
+    if (!f) return {};
     if (!f.status || typeof f.status !== 'object' || Array.isArray(f.status)) f.status = {};
     return f.status;
+  };
+  /* Use the battle's condition rules when they are available. */
+  const blocked = f => {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.blocked === 'function') return Battle.blocked(f);
+    return !!f && ['asleep', 'held', 'stunned', 'webbed', 'sick'].some(name => !!statusOf(f)[name]);
+  };
+  const disturbed = f => {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.disturbed === 'function') return Battle.disturbed(f);
+    return !!(f && f.disturbed && (!battle() || !f.disturbedRound || f.disturbedRound === battle().round));
+  };
+  /* Invisible enemies cannot be singled out or caught by a targeted area. */
+  const targetable = (f, other) => !!other && !(other.side !== f.side && !!statusOf(other).invisible);
+  /* Set a condition through the shared haste/slow and free-action rules. */
+  const setStatus = (f, name, value) => {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.setStatus === 'function') return Battle.setStatus(f, name, value);
+    statusOf(f)[name] = value;
+    return value;
   };
   const traitsOf = f => {
     if (f && f.traits && typeof f.traits === 'object') return f.traits;
@@ -77,12 +95,18 @@ const Spells = (() => {
     if (!hero || !hero.mem || typeof hero.mem !== 'object') return [];
     return Object.keys(hero.mem).filter(id => Math.floor(num(hero.mem[id])) > 0);
   };
+  /* Choose the fighter's temporary book or its persistent hero memory. */
+  const memoryBook = (f, id) => {
+    const h = heroOf(f);
+    if (h && h.mem && Object.prototype.hasOwnProperty.call(h.mem, id)) return h.mem;
+    if (f.mem && typeof f.mem === 'object') return f.mem;
+    return h && h.mem ? h.mem : null;
+  };
   const copies = (f, id) => {
     if (!f) return 0;
     if (f.side === 'foe') return Math.floor(num(f.casts && f.casts[id]));
-    const h = heroOf(f);
-    if (h && h.mem) return Math.floor(num(h.mem[id]));
-    return Math.floor(num(f.mem && f.mem[id]));
+    const book = memoryBook(f, id);
+    return Math.floor(num(book && book[id]));
   };
   const useCopy = (f, id) => {
     if (f.side === 'foe') {
@@ -90,8 +114,7 @@ const Spells = (() => {
       f.casts[id] = Math.max(0, copies(f, id) - 1);
       return;
     }
-    const h = heroOf(f);
-    const book = h && h.mem ? h.mem : f.mem;
+    const book = memoryBook(f, id);
     if (book) book[id] = Math.max(0, copies(f, id) - 1);
   };
   const useHeroCopy = (hero, id) => {
@@ -178,11 +201,14 @@ const Spells = (() => {
 
   function aim(f, id, x, y) {
     const spell = typeof CORE !== 'undefined' && CORE.SPELLS ? CORE.SPELLS[id] : null;
-    const effect = TABLE[id];
-    if (!f || !battle() || !spell || !effect || effect.campOnly || ['corpse', 'explore'].includes(spell.tgt)) {
+    const effect = TABLE[id] || {};
+    const refused = ['knock', 'raisedead', 'resurrection'].includes(id);
+    if (!f || !battle() || !spell || refused || effect.campOnly || ['corpse', 'explore'].includes(spell.tgt)) {
       return no('Not in battle.');
     }
     if (!present(f)) return no('That fighter cannot cast.');
+    /* A foes-marked party spell strikes the whole opposing side. */
+    if (spell.foes) return { ok: true, on: foesOnField(f) };
     if (spell.tgt === 'self') return { ok: true, on: [f] };
     if (spell.tgt === 'party') return { ok: true, on: friends(f) };
     if (!onBoard(x, y)) return no('Choose a square on the battle board.');
@@ -190,25 +216,37 @@ const Spells = (() => {
       const side = spell.tgt === 'enemy' ? (f.side === 'party' ? 'foe' : 'party') : f.side;
       const target = at(x, y, side, spell.tgt === 'ally');
       if (!target) return no(spell.tgt === 'enemy' ? 'Choose a foe on that square.' : 'Choose a friend on that square.');
+      if (spell.tgt === 'enemy' && !targetable(f, target)) return no('That fighter is invisible and cannot be aimed at.');
       if (distance(f, target) > num(spell.range)) return no('That target is out of range.');
       return { ok: true, on: [target] };
     }
     if (spell.tgt === 'area') {
       if (distance(f, { x, y }) > num(spell.range)) return no('That point is out of range.');
-      const radius = num(spell.r), point = { x, y };
-      const on = fighters().filter(o => present(o) && squareDistance(o, point) <= radius + 0.000001);
-      return { ok: true, on };
+      const radius = num(spell.r), point = { x, y }, squares = [];
+      for (let py = 0; py < HEIGHT; py++) {
+        for (let px = 0; px < WIDTH; px++) {
+          if (squareDistance({ x: px, y: py }, point) <= radius + 0.000001) squares.push([px, py]);
+        }
+      }
+      const on = fighters().filter(o => present(o) && targetable(f, o) && squareDistance(o, point) <= radius + 0.000001);
+      return { ok: true, on, squares };
     }
     if (spell.tgt === 'cone' || spell.tgt === 'line') {
       if (x === f.x && y === f.y) return no('Choose a direction for the spell.');
       const length = Math.max(1, Math.floor(num(spell.len, 1)));
-      if (spell.tgt === 'line') {
-        const squares = lineSquares(f, x, y, length), seen = new Set(squares.map(p => key(p[0], p[1])));
-        const on = fighters().filter(o => present(o) && o !== f && seen.has(key(o.x, o.y)));
-        return { ok: true, on };
+      let squares;
+      if (spell.tgt === 'line') squares = lineSquares(f, x, y, length);
+      else {
+        squares = [];
+        for (let py = 0; py < HEIGHT; py++) {
+          for (let px = 0; px < WIDTH; px++) {
+            if ((px !== f.x || py !== f.y) && inCone(f, { x: px, y: py }, x, y, length)) squares.push([px, py]);
+          }
+        }
       }
-      const on = fighters().filter(o => present(o) && o !== f && inCone(f, o, x, y, length));
-      return { ok: true, on };
+      const seen = new Set(squares.map(p => key(p[0], p[1])));
+      const on = fighters().filter(o => present(o) && o !== f && targetable(f, o) && seen.has(key(o.x, o.y)));
+      return { ok: true, on, squares };
     }
     return no('Not in battle.');
   }
@@ -232,9 +270,11 @@ const Spells = (() => {
     if (immune(target, effect.element)) return result(target, 0, 0, 'Immune to that harm.');
     if (resisted(target)) return result(target, 0, 0, 'Magic resistance prevented the harm.');
     let damage = raw, note = '';
+    const resistant = statusOf(target).resist && ['fire', 'cold'].includes(effect.element);
+    if (resistant) damage = Math.floor(damage / 2);
     if (effect.save) {
-      const roll = Rules.d(20);
-      if (saved(roll, saveNeed(target, 4))) {
+      const roll = Rules.d(20), modifier = resistant ? 3 : 0;
+      if (saved(roll, saveNeed(target, 4, modifier))) {
         damage = Math.floor(damage / 2);
         note = 'Saved for half harm.';
       }
@@ -250,7 +290,16 @@ const Spells = (() => {
 
   function applyHeal(targets, effect) {
     const amount = targets.length ? Rules.roll(effect.dice) : 0;
-    return targets.map(target => result(target, 0, heal(target, amount, effect.cap)));
+    return targets.map(target => {
+      const healed = heal(target, amount, effect.cap);
+      if (effect.end && typeof Battle !== 'undefined' && Battle && typeof Battle.endStatus === 'function') {
+        Battle.endStatus(target, effect.end);
+      }
+      if (effect.poison && typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+        Battle.clearPoison(target);
+      }
+      return result(target, 0, healed);
+    });
   }
 
   function applySleep(targets) {
@@ -276,7 +325,7 @@ const Spells = (() => {
         continue;
       }
       remaining.value -= hd;
-      statusOf(target).asleep = 20;
+      setStatus(target, 'asleep', 20);
       out.push(result(target, 0, 0, 'Asleep.'));
     }
     return out;
@@ -285,20 +334,23 @@ const Spells = (() => {
   function applyHold(f, targets, effect) {
     const rounds = 2 * casterLevel(f);
     return targets.map(target => {
-      if (!effect.sizes.includes(target.size)) return result(target, 0, 0, 'That creature is too large to hold.');
+      if (effect.sizes && !effect.sizes.includes(target.size)) return result(target, 0, 0, 'That creature is too large to hold.');
       if (immune(target, 'hold')) return result(target, 0, 0, 'Immune to hold.');
+      if (statusOf(target).free) return result(target, 0, 0, 'Free action prevents the hold.');
       if (resisted(target)) return result(target, 0, 0, 'Magic resistance prevented the hold.');
       const roll = Rules.d(20);
       if (saved(roll, saveNeed(target, 0, effect.save))) return result(target, 0, 0, 'Saved.');
-      statusOf(target).held = rounds;
+      setStatus(target, 'held', Math.max(num(statusOf(target).held), rounds));
       return result(target, 0, 0, 'Held.');
     });
   }
 
   function applyStatus(targets, effect) {
+    const rounds = typeof effect.rounds === 'string' && /d/i.test(effect.rounds) ? Rules.roll(effect.rounds) : effect.rounds;
     return targets.map(target => {
-      statusOf(target)[effect.status] = effect.rounds;
-      return result(target);
+      const value = setStatus(target, effect.status, rounds);
+      const note = value === false ? 'That condition cannot affect this fighter.' : '';
+      return result(target, 0, 0, note);
     });
   }
 
@@ -321,37 +373,157 @@ const Spells = (() => {
     });
   }
 
-  function applyNeutralize(targets) {
+  function applyNeutralize(targets, effect = {}) {
     return targets.map(target => {
       const h = heroOf(target), had = !!(target.poisoned || target.poison || h && h.poison);
-      target.poisoned = false;
-      target.poison = null;
-      if (h) h.poison = null;
-      if (target.status) {
-        delete target.status.poison;
-        delete target.status.poisoned;
+      if (typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+        Battle.clearPoison(target, num(effect.delay));
+      }
+      else {
+        target.poisoned = false;
+        target.poison = null;
+        if (h) h.poison = null;
+        if (target.status) {
+          delete target.status.poison;
+          delete target.status.poisoned;
+        }
       }
       return result(target, 0, 0, had ? 'Poison ended.' : '');
     });
   }
 
-  function apply(f, id, targets) {
+  /* Choose a cloud's duration, including the three-round incendiary cloud. */
+  function cloudRounds(id, effect) {
+    let rounds = effect.rounds;
+    if (rounds === undefined) {
+      if (id === 'incendiary') rounds = 3;
+      else if (id === 'web' || id === 'bladebarrier') rounds = Infinity;
+      else rounds = 3;
+    }
+    if (typeof rounds === 'string' && /d/i.test(rounds)) rounds = Rules.roll(rounds);
+    return rounds;
+  }
+
+  /* Add a persistent cloud to every square in the aimed area. */
+  function applyCloud(f, id, targets, effect, context) {
+    const squares = context && Array.isArray(context.squares) ? context.squares : [];
+    const points = squares.length ? squares : targets.map(target => [target.x, target.y]);
+    const rounds = cloudRounds(id, effect);
+    const extra = Object.assign({}, effect.cloud || {});
+    for (const name of ['damage', 'save', 'saveIndex', 'threshold']) {
+      if (effect[name] !== undefined) extra[name] = effect[name];
+    }
+    for (const point of points) {
+      if (!onBoard(point[0], point[1]) || typeof Battle === 'undefined' || !Battle || typeof Battle.addCloud !== 'function') continue;
+      const record = Battle.addCloud(id, point[0], point[1], rounds, extra);
+      if (record) {
+        record.caster = f.id;
+        record.level = casterLevel(f);
+      }
+    }
+    return targets.map(target => result(target, 0, 0, 'The cloud remains on its squares.'));
+  }
+
+  /* Dispel both fighters and clouds in the aimed area. */
+  function applyDispel(targets, context, effect) {
+    const radius = context && context.spell && context.spell.r !== undefined ? context.spell.r : effect.r;
+    const point = context && Number.isInteger(context.x) ? context : null;
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.dispel === 'function') {
+      Battle.dispel(targets, point, radius);
+    } else if (typeof Battle !== 'undefined' && Battle && typeof Battle.endStatus === 'function') {
+      Battle.endStatus(targets[0], effect.end);
+    }
+    return targets.map(target => result(target, 0, 0, 'Magic ends.'));
+  }
+
+  /* Kill on a failed save, or outright when a power word has no save. */
+  function applyKill(targets, effect) {
+    return targets.map(target => {
+      let answer;
+      if (effect.save === false || effect.noSave) {
+        if (typeof Battle !== 'undefined' && Battle && typeof Battle.kill === 'function') Battle.kill(target);
+        else hurt(target, 100000);
+        answer = { saved: false, roll: 0, need: 0 };
+      } else if (typeof Battle !== 'undefined' && Battle && typeof Battle.killOnSave === 'function') {
+        answer = Battle.killOnSave(target, {
+          index: effect.saveIndex === undefined ? 0 : effect.saveIndex,
+          modifier: num(effect.saveModifier), damage: effect.saveDamage
+        });
+      } else {
+        hurt(target, 100000);
+        answer = { saved: false, roll: 0, need: 0 };
+      }
+      return Object.assign(result(target, answer.damage || 0, 0, answer.saved ? 'Saved.' : 'Killed.'), answer);
+    });
+  }
+
+  /* Read the HP ceiling used by a power-word effect. */
+  function powerLimit(effect) {
+    for (const name of ['maxHp', 'hp', 'limit', 'max']) {
+      if (effect[name] !== undefined) return effect[name];
+    }
+    return Infinity;
+  }
+
+  /* Power words use current HP and never roll a saving throw. */
+  function applyPower(targets, effect) {
+    const limit = powerLimit(effect);
+    let chosen = targets;
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.byHp === 'function') {
+      chosen = Battle.byHp(targets, limit, { highest: !!effect.highest, weakest: effect.weakest });
+    } else {
+      chosen = targets.filter(target => num(target.hp) <= num(limit, Infinity));
+    }
+    return chosen.map(target => {
+      const damage = effect.damage && !effect.kill ? Rules.roll(effect.damage) : 0;
+      if (effect.kill) {
+        if (typeof Battle !== 'undefined' && Battle && typeof Battle.kill === 'function') Battle.kill(target);
+        else hurt(target, 100000);
+      } else if (damage) hurt(target, damage);
+      if (effect.status) setStatus(target, effect.status, effect.rounds || 1);
+      return result(target, damage, 0, effect.note || 'Power word.');
+    });
+  }
+
+  /* Apply a named cure without requiring a spell-specific helper. */
+  function applyCure(targets, effect) {
+    return targets.map(target => {
+      const ended = typeof Battle !== 'undefined' && Battle && typeof Battle.endStatus === 'function' ?
+        Battle.endStatus(target, effect.end || effect.conditions || []) : [];
+      if (effect.poison && typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+        Battle.clearPoison(target, num(effect.delay));
+      }
+      return result(target, 0, 0, ended.length ? 'Condition ended.' : '');
+    });
+  }
+
+  function apply(f, id, targets, context) {
     const effect = TABLE[id], L = casterLevel(f);
+    if (!effect) return targets.map(target => result(target, 0, 0, 'Not in battle.'));
+    if (typeof effect.apply === 'function') return effect.apply(f, id, targets, effect, context);
     if (effect.kind === 'harm') return applyHarm(f, id, targets, effect);
     if (effect.kind === 'heal') return applyHeal(targets, effect);
     if (effect.kind === 'sleep') return applySleep(targets);
     if (effect.kind === 'hold') return applyHold(f, targets, effect);
     if (effect.kind === 'status') return applyStatus(targets, effect);
     if (effect.kind === 'armor') return applyArmor(targets, L);
-    if (effect.kind === 'neutralize') return applyNeutralize(targets);
+    if (effect.kind === 'neutralize') return applyNeutralize(targets, effect);
+    if (effect.kind === 'cloud') return applyCloud(f, id, targets, effect, context);
+    if (effect.kind === 'dispel') return applyDispel(targets, context, effect);
+    if (effect.kind === 'kill' || effect.killOnSave) return applyKill(targets, effect);
+    if (effect.kind === 'power') return applyPower(targets, effect);
+    if (effect.kind === 'cure' || effect.end || effect.conditions) return applyCure(targets, effect);
     return targets.map(target => result(target, 0, 0, 'Nothing happens.'));
   }
 
   function cast(f, id, x, y) {
     const spell = typeof CORE !== 'undefined' && CORE.SPELLS ? CORE.SPELLS[id] : null;
-    const effect = TABLE[id];
-    if (!spell || !effect || effect.campOnly || ['corpse', 'explore'].includes(spell.tgt)) return no('Not in battle.');
+    const effect = TABLE[id], refused = ['knock', 'raisedead', 'resurrection'].includes(id);
+    if (!spell || !effect || refused || effect.campOnly || ['corpse', 'explore'].includes(spell.tgt)) return no('Not in battle.');
     if (!f || !battle() || !active(f)) return no('That fighter cannot cast.');
+    if (blocked(f)) return no('You cannot cast while held, asleep, stunned, webbed or sick.');
+    if (statusOf(f).silenced) return no('You are silenced and cannot cast.');
+    if (disturbed(f)) return no('You were hit earlier this round and cannot cast from memory.');
     if (f.acted) return no('That fighter has already acted.');
     if (copies(f, id) <= 0) return no('No copy of that spell is ready.');
     const aimed = aim(f, id, x, y);
@@ -359,7 +531,9 @@ const Spells = (() => {
     useCopy(f, id);
     f.acted = true;
     f.steps = f.swings = f.shots = 0;
-    return { ok: true, on: apply(f, id, aimed.on) };
+    delete statusOf(f).invisible;
+    const context = Object.assign({ x, y, spell }, aimed);
+    return { ok: true, on: apply(f, id, aimed.on, context) };
   }
 
   function pathHasFriend(f, target) {
@@ -369,15 +543,17 @@ const Spells = (() => {
   }
 
   function usefulHarmTarget(f, target, effect) {
-    if (!active(target) || target.side === f.side) return false;
+    if (!active(target) || target.side === f.side || !targetable(f, target)) return false;
     if (effect.kind === 'hold') {
-      if (!effect.sizes.includes(target.size) || immune(target, 'hold')) return false;
+      if ((effect.sizes && !effect.sizes.includes(target.size)) || immune(target, 'hold')) return false;
     } else if (immune(target, effect.element)) return false;
+    if (effect.kind === 'power' && hitPoints(target) > num(powerLimit(effect), Infinity)) return false;
     return !pathHasFriend(f, target);
   }
 
   function choosePoint(f, id, effect) {
     const spell = CORE.SPELLS[id], targets = enemies(f), candidates = [];
+    if (spell.foes) return { x: f.x, y: f.y };
     if (spell.tgt === 'enemy') {
       for (const target of targets) {
         if (!usefulHarmTarget(f, target, effect)) continue;
@@ -398,7 +574,8 @@ const Spells = (() => {
         const friendly = aimed.on.filter(o => present(o) && o.side === f.side);
         if (!hostile.length || friendly.length) continue;
         const usable = hostile.filter(o => {
-          if (effect.kind === 'hold') return effect.sizes.includes(o.size) && !immune(o, 'hold');
+          if (effect.kind === 'hold') return (!effect.sizes || effect.sizes.includes(o.size)) && !immune(o, 'hold');
+          if (effect.kind === 'power' && hitPoints(o) > num(powerLimit(effect), Infinity)) return false;
           return !immune(o, effect.element);
         });
         if (!usable.length) continue;
@@ -424,10 +601,11 @@ const Spells = (() => {
   }
 
   function foe(f) {
-    if (!battle() || battle().result || !f || f.side !== 'foe' || !active(f) || f.acted) return null;
+    if (!battle() || battle().result || !f || f.side !== 'foe' || !active(f) || f.acted || blocked(f)) return null;
+    if (statusOf(f).silenced || disturbed(f)) return null;
     if (!f.casts || typeof f.casts !== 'object') f.casts = Object.assign({}, f.cast && f.cast.list ? f.cast.list : {});
     const ids = Object.keys(f.casts).filter(id => Math.floor(num(f.casts[id])) > 0 && TABLE[id]);
-    const eligible = id => ['harm', 'hold', 'heal'].includes(TABLE[id].kind);
+    const eligible = id => ['harm', 'hold', 'heal', 'cloud', 'dispel', 'kill', 'power'].includes(TABLE[id].kind);
     for (const id of ids.filter(eligible).filter(id => TABLE[id].kind === 'heal')) {
       const point = chooseHeal(f, id);
       if (!point) continue;
@@ -450,12 +628,20 @@ const Spells = (() => {
     if (!spell.camp) return no('Not in camp.');
     if (!hero || !target || Math.floor(num(hero.mem && hero.mem[id])) <= 0) return no('No copy of that spell is ready.');
     const dead = !!target.dead || num(target.hp, 0) <= -10;
-    if (id === 'raisedead') {
+    const raising = id === 'raisedead' || id === 'resurrection' || effect.kind === 'raise' || effect.kind === 'resurrect';
+    if (raising) {
       if (!dead) return no('Choose a dead companion.');
     } else if (dead) return no('Choose a living companion.');
-    if (id !== 'raisedead' && !['heal', 'armor', 'neutralize'].includes(effect.kind)) return no('Not in camp.');
+    if (!raising && !['heal', 'armor', 'neutralize', 'cure'].includes(effect.kind)) return no('Not in camp.');
     useHeroCopy(hero, id);
-    if (id === 'raisedead') {
+    if (id === 'resurrection' || effect.kind === 'resurrect') {
+      target.hp = Math.max(1, num(target.maxhp, 1));
+      target.dead = false;
+      target.stable = false;
+      if (target.status) delete target.status.stable;
+      return { ok: true, on: [result(target, 0, target.hp, 'Restored to full health.')] };
+    }
+    if (id === 'raisedead' || effect.kind === 'raise') {
       target.hp = 1;
       target.dead = false;
       target.stable = false;
@@ -464,7 +650,14 @@ const Spells = (() => {
       return { ok: true, on: [result(target, 0, 1, 'Raised.')] };
     }
     if (effect.kind === 'heal') {
-      const amount = Rules.roll(effect.dice), healed = heal(target, amount, effect.cap);
+      const amount = Rules.roll(effect.dice);
+      const healed = heal(target, amount, effect.cap);
+      if (effect.end && typeof Battle !== 'undefined' && Battle && typeof Battle.endStatus === 'function') {
+        Battle.endStatus(target, effect.end);
+      }
+      if (effect.poison && typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+        Battle.clearPoison(target);
+      }
       return { ok: true, on: [result(target, 0, healed)] };
     }
     if (effect.kind === 'armor') {
@@ -475,14 +668,200 @@ const Spells = (() => {
       return { ok: true, on: [result(target, 0, 0, ac === null ? 'Armor ready.' : 'Armor class ' + ac + '.')] };
     }
     if (effect.kind === 'neutralize') {
-      const had = !!(target.poison || target.poisoned);
-      target.poison = null;
-      target.poisoned = false;
+      const h = heroOf(target), had = !!(target.poison || target.poisoned || h && h.poison);
+      if (typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+        Battle.clearPoison(target, num(effect.delay));
+      } else {
+        target.poison = null;
+        target.poisoned = false;
+      }
       return { ok: true, on: [result(target, 0, 0, had ? 'Poison ended.' : '')] };
     }
+    if (effect.kind === 'cure') return { ok: true, on: applyCure([target], effect) };
     return no('Not in camp.');
   }
 
-  Object.assign(api, { level, ready, aim, cast, foe, camp });
+  /* Open a locked door from the exploration UI, spending one prepared copy. */
+  function knock(hero, x, y) {
+    if (battle() && !battle().result) return no('Knock is only used at a locked door outside battle.');
+    const record = heroOf(hero) || hero;
+    if (!record || Math.floor(num(record.mem && record.mem.knock)) <= 0) return no('No copy of that spell is ready.');
+    if (typeof World === 'undefined' || !World || typeof World.at !== 'function' || World.at(x, y) !== 'L') {
+      return no('There is no locked door there.');
+    }
+    if (typeof G === 'undefined' || !G) return no('There is no journey to open the door in.');
+    if (!G.mods) G.mods = {};
+    if (!G.mods[G.map]) G.mods[G.map] = {};
+    G.mods[G.map][x + ',' + y] = 'D';
+    G.time += 1;
+    useHeroCopy(record, 'knock');
+    return { ok: true, text: 'The door opens.' };
+  }
+
+  /* Roll a spell saving throw and return its detailed result. */
+  function saveRoll(target, index = 4, modifier = 0) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.saveRoll === 'function') {
+      return Battle.saveRoll(target, index, modifier);
+    }
+    const roll = Rules.d(20), need = saveNeed(target, index, modifier);
+    return { roll, need, saved: saved(roll, need) };
+  }
+
+  /* Boolean spell saving throw shared by all spell effects. */
+  function save(target, index = 4, modifier = 0) {
+    return saveRoll(target, index, modifier).saved;
+  }
+
+  /* Kill on a failed save, with optional harm on a successful save. */
+  function killOnSave(target, options = {}) {
+    if (typeof options === 'number') options = { index: options };
+    if (!options || typeof options !== 'object') options = {};
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.killOnSave === 'function') {
+      return Battle.killOnSave(target, options);
+    }
+    const rolled = saveRoll(target, num(options.index, 0), num(options.modifier));
+    let damage = 0;
+    if (!rolled.saved) hurt(target, 100000);
+    else if (options.damage) {
+      damage = Rules.roll(options.damage);
+      hurt(target, damage);
+    }
+    return Object.assign({ id: target && target.id, damage, dead: !!(target && target.dead) }, rolled);
+  }
+
+  /* Choose targets by current hit points, never by maximum hit points. */
+  function byHp(targets, limit, options = {}) {
+    if (typeof options === 'boolean') options = { highest: options };
+    if (!options || typeof options !== 'object') options = {};
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.byHp === 'function') {
+      return Battle.byHp(targets, limit, options);
+    }
+    if (limit && typeof limit === 'object') {
+      options = limit;
+      limit = options.max;
+    }
+    const list = (Array.isArray(targets) ? targets : []).filter(target => active(target));
+    const maximum = limit === undefined || limit === null ? Infinity : num(limit, Infinity);
+    const minimum = options.min === undefined ? -Infinity : num(options.min, -Infinity);
+    const chosen = list.filter(target => hitPoints(target) >= minimum && hitPoints(target) <= maximum);
+    if (options.highest || options.weakest === false) chosen.sort((a, b) => hitPoints(b) - hitPoints(a));
+    else chosen.sort((a, b) => hitPoints(a) - hitPoints(b));
+    return chosen;
+  }
+
+  /* End named conditions on one fighter. */
+  function endStatus(target, names) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.endStatus === 'function') {
+      return Battle.endStatus(target, names);
+    }
+    const ended = [], list = names === undefined ? Object.keys(statusOf(target)) : (Array.isArray(names) ? names : [names]);
+    for (const name of list) {
+      if (statusOf(target)[name]) {
+        delete statusOf(target)[name];
+        ended.push(name);
+      }
+    }
+    return ended;
+  }
+
+  /* End named conditions on several fighters. */
+  function endConditions(targets, names) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.endConditions === 'function') {
+      return Battle.endConditions(targets, names);
+    }
+    return (Array.isArray(targets) ? targets : [targets]).filter(Boolean).map(target => {
+      return { id: target.id, ended: endStatus(target, names) };
+    });
+  }
+
+  /* Clear poison and update the persistent hero record when there is one. */
+  function clearPoison(target, delay = 0) {
+    if (!target) return false;
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.clearPoison === 'function') {
+      return Battle.clearPoison(target, delay);
+    }
+    const h = heroOf(target), had = !!(target.poisoned || target.poison || h && h.poison);
+    target.poisoned = false;
+    target.poison = null;
+    if (h) h.poison = delay > 0 && typeof G !== 'undefined' && G ? { at: num(G.time) + num(delay) } : null;
+    endStatus(target, ['poison', 'poisoned']);
+    return had;
+  }
+
+  /* Cure blindness. */
+  function cureBlind(target) {
+    return endStatus(target, ['blind']);
+  }
+
+  /* Remove holds, paralysis, webs and slow. */
+  function removePara(target) {
+    return endStatus(target, ['held', 'stunned', 'webbed', 'slow', 'paralyzed', 'paralysis']);
+  }
+
+  /* Apply heal's blindness, disease and poison cures. */
+  function healCures(target) {
+    const ended = endStatus(target, ['blind', 'sick', 'poison', 'poisoned']);
+    clearPoison(target);
+    return ended;
+  }
+
+  /* Current hit points for power-word targeting. */
+  function hitPoints(target) {
+    return num(target && target.hp);
+  }
+
+  /* Add a persistent cloud through the battle rules. */
+  function addCloud(id, x, y, rounds = 3, extra = {}) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.addCloud === 'function') {
+      return Battle.addCloud(id, x, y, rounds, extra);
+    }
+    return null;
+  }
+
+  /* Return the cloud records covering one square. */
+  function cloudsAt(x, y) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.cloudsAt === 'function') {
+      return Battle.cloudsAt(x, y);
+    }
+    return [];
+  }
+
+  /* Remove one cloud record or all clouds matching an id and square. */
+  function removeCloud(record, x, y) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.removeCloud === 'function') {
+      return Battle.removeCloud(record, x, y);
+    }
+    return false;
+  }
+
+  /* Caster-first form of addCloud for spell implementations. */
+  function cloud(f, id, x, y, rounds = 3, extra = {}) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.cloud === 'function') {
+      return Battle.cloud(f, id, x, y, rounds, extra);
+    }
+    return null;
+  }
+
+  /* End conditions and clouds in a dispel area. */
+  function dispel(targets, point, radius = 0) {
+    if (typeof Battle !== 'undefined' && Battle && typeof Battle.dispel === 'function') {
+      return Battle.dispel(targets, point, radius);
+    }
+    return { ok: true, ended: endConditions(targets), clouds: [] };
+  }
+
+  /* Every living opponent, used by foes-marked spells such as holy word. */
+  function foesOnField(f) {
+    if (!f) return [];
+    return fighters().filter(other => active(other) && other.side !== f.side);
+  }
+
+  Object.assign(api, {
+    level, ready, aim, cast, foe, camp, knock, useKnock: knock, apply,
+    applyCloud, cloudRounds, applyDispel, applyKill, applyPower, applyCure, powerLimit,
+    save, saveRoll, saveNeed, killOnSave, byHp, hitPoints, endStatus, endConditions, clearPoison,
+    cureBlind, removePara, healCures, addCloud, cloudsAt, removeCloud, cloud, dispel, foesOnField, setStatus, statusOf,
+    hurt, heal, result, copies, useCopy, useHeroCopy, casterLevel, hitDice, lineSquares, inCone, immune, resisted
+  });
   return api;
 })();

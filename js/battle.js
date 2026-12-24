@@ -3,6 +3,7 @@ const Battle = (() => {
   const WIDTH = 14, HEIGHT = 10;
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
   const api = { b: null };
+  const conditionPairs = new WeakMap();
   let monsterSerial = 0;
 
   const num = (value, fallback = 0) => {
@@ -17,6 +18,12 @@ const Battle = (() => {
   };
   const active = f => !!f && !f.dead && !f.left && num(f.hp) > 0;
   const present = f => !!f && !f.dead && !f.left;
+  /* These five conditions consume the whole turn rather than just one action. */
+  const turnCost = f => !!f && ['asleep', 'held', 'stunned', 'webbed', 'sick'].some(name => {
+    return !!status(f)[name] && !(status(f).free && (name === 'held' || name === 'webbed'));
+  });
+  /* A hit during this round interrupts casting until the next round. */
+  const disturbed = f => !!(f && f.disturbed && (!api.b || !f.disturbedRound || f.disturbedRound === api.b.round));
   const distance = (a, b) => Math.max(Math.abs(num(a.x) - num(b.x)), Math.abs(num(a.y) - num(b.y)));
   const no = why => ({ ok: false, why });
   const copy = value => {
@@ -30,7 +37,9 @@ const Battle = (() => {
   };
 
   function heroRecord(f) {
-    if (!f || !f.hero || typeof Game === 'undefined' || !Game.hero) return null;
+    if (!f || !f.hero) return null;
+    if (typeof f.hero === 'object') return f.hero;
+    if (typeof Game === 'undefined' || !Game.hero) return null;
     return Game.hero(f.hero);
   }
 
@@ -68,7 +77,21 @@ const Battle = (() => {
     return Math.floor(attacks / 2) + extra;
   }
 
+  /* Resolve a directly assigned haste/slow pair in favour of the newer one. */
+  function resolveConditionPair(f) {
+    const s = status(f), old = conditionPairs.get(f) || {};
+    if (s.haste && s.slow) {
+      const hasteNew = !old.haste, slowNew = !old.slow;
+      if (hasteNew && !slowNew) delete s.slow;
+      else delete s.haste;
+    }
+    if (s.free) delete s.slow;
+    else if (s.slow) delete s.haste;
+    conditionPairs.set(f, { haste: !!s.haste, slow: !!s.slow });
+  }
+
   function startTurn(f) {
+    resolveConditionPair(f);
     let steps = 2 * Math.ceil(num(f.move, 6) / 2);
     let swings, shots;
     if (f.side === 'party') {
@@ -89,6 +112,7 @@ const Battle = (() => {
     f.shots = shots;
     f.acted = false;
     f.swingUsed = 0;
+    if (typeof api.turnConditions === 'function') api.turnConditions(f);
   }
 
   function monsterSaves(hd) {
@@ -237,9 +261,16 @@ const Battle = (() => {
       }
     }
     for (const f of b.fighters) {
+      f.disturbed = false;
+      f.disturbedRound = 0;
       for (const name of Object.keys(status(f))) {
-        if (name === 'stable') continue;
+        if (name === 'stable' || name === 'mirror' || name === 'stone') continue;
         let value = status(f)[name];
+        if (value === true) value = 1;
+        if (value === false) {
+          delete status(f)[name];
+          continue;
+        }
         if (typeof value !== 'number' || !Number.isFinite(value)) continue;
         value -= 1;
         if (value <= 0) delete status(f)[name];
@@ -247,9 +278,12 @@ const Battle = (() => {
       }
     }
     for (const f of b.fighters) {
+      resolveConditionPair(f);
       const healing = num(traits(f).regen);
       if (f.side === 'foe' && active(f) && healing > 0) f.hp = Math.min(num(f.maxhp, f.hp), num(f.hp) + healing);
     }
+    if (typeof api.roundConditions === 'function') api.roundConditions();
+    if (b.result) return;
     const excluded = surprisedSide(), ranked = [];
     b.fighters.forEach((f, index) => {
       if (!active(f) || f.side === excluded) return;
@@ -271,7 +305,7 @@ const Battle = (() => {
     for (let guard = 0; guard < 1000; guard++) {
       if (index < b.order.length) {
         const f = b.order[index];
-        if (active(f) && !status(f).asleep && !status(f).held) {
+        if (active(f) && !turnCost(f)) {
           b.turn = index;
           startTurn(f);
           return f;
@@ -294,7 +328,7 @@ const Battle = (() => {
     const b = api.b;
     if (!b || b.result) return null;
     const f = b.order[b.turn];
-    if (f && active(f) && !status(f).asleep && !status(f).held) return f;
+    if (f && active(f) && !turnCost(f)) return f;
     return next();
   }
 
@@ -312,7 +346,7 @@ const Battle = (() => {
 
   function reach(f) {
     const b = api.b, out = {};
-    if (!b || !f || num(f.steps) <= 0) return out;
+    if (!b || !f || turnCost(f) || num(f.steps) <= 0) return out;
     const start = key(f.x, f.y), best = new Map([[start, 0]]), from = new Map(), queue = [{ x: f.x, y: f.y, cost: 0 }];
     while (queue.length) {
       queue.sort((a, c) => a.cost - c.cost);
@@ -339,6 +373,7 @@ const Battle = (() => {
 
   function walk(f, x, y) {
     if (!api.b || !f) return no('There is no battle to move in.');
+    if (turnCost(f)) return no('You cannot move while held, asleep, stunned, webbed or sick.');
     const options = reach(f), square = key(x, y), entry = options[square];
     if (!entry) return no('That square is out of reach.');
     const start = key(f.x, f.y), path = [];
@@ -371,8 +406,9 @@ const Battle = (() => {
     if (!b || !f || !target || f === target || !active(f) || !active(target) || f.side === target.side) {
       return { ok: false, how: 'melee', why: 'That is not a valid target.' };
     }
-    if (status(f).asleep || status(f).held) return { ok: false, how: 'melee', why: 'You cannot act while held or asleep.' };
+    if (turnCost(f)) return { ok: false, how: 'melee', why: 'You cannot act while held, asleep, stunned, webbed or sick.' };
     const d = distance(f, target), how = d === 1 ? 'melee' : 'missile';
+    if (status(target).invisible) return { ok: false, how, why: 'That fighter is invisible and cannot be aimed at.' };
     if (how === 'melee') {
       if (num(f.swings) <= 0) return { ok: false, how, why: 'No melee attack remains.' };
       return { ok: true, how };
@@ -415,19 +451,27 @@ const Battle = (() => {
     return num(saves[0], 20);
   }
 
+  /* Apply a monster's hold without bypassing free action. */
+  function holdTarget(target, rounds) {
+    if (status(target).free) return;
+    if (typeof api.extendStatus === 'function') api.extendStatus(target, 'held', rounds);
+    else if (typeof api.setStatus === 'function') api.setStatus(target, 'held', Math.max(num(status(target).held), rounds));
+    else status(target).held = Math.max(num(status(target).held), rounds);
+  }
+
   function specialHit(f, target) {
     const tr = traits(f);
     if (tr.poison) {
       const p = tr.poison, save = Rules.d(20), mod = num(p.mod);
       if (save >= saveNeed(target) + mod) return;
-      if (p.k === 'para') status(target).held = Math.max(num(status(target).held), 6);
+      if (p.k === 'para') holdTarget(target, 6);
       else if (p.k === 'die') target.poisoned = true;
       else if (p.k === 'hurt') hurt(target, Math.max(1, Rules.roll(p.dmg || '1d2')));
       return;
     }
     if (tr.paralyze) {
       const save = Rules.d(20);
-      if (save < saveNeed(target)) status(target).held = Math.max(num(status(target).held), Math.max(1, Rules.roll(tr.paralyze)));
+      if (save < saveNeed(target)) holdTarget(target, Math.max(1, Rules.roll(tr.paralyze)));
     }
   }
 
@@ -437,6 +481,7 @@ const Battle = (() => {
     const how = allowed.how, missile = how === 'missile' ? missileInfo(f) : null;
     f.acted = true;
     f.steps = 0;
+    delete status(f).invisible;
     let weapon = null, rawBonus = 0, effectiveBonus = 0, baseHit = num(f.hit), damageBonus = 0, dice;
     const h = heroRecord(f), eq = h && h.eq ? h.eq : f.eq || {}, sh = h ? Rules.sheet(h) : {};
     if (f.side === 'party') {
@@ -469,8 +514,10 @@ const Battle = (() => {
       baseHit = num(missile && missile.hit);
       dice = chooseDice(missile && missile.dice, target);
     }
+    if (status(f).blind) baseHit -= 4;
     if (status(f).bless) baseHit += 1;
     if (status(target).warded) baseHit -= 2;
+    if (status(target).blind) baseHit += 2;
     if (how === 'missile') {
       const range = missileRange(f), d = distance(f, target);
       if (d > num(range[1])) baseHit -= 5;
@@ -488,6 +535,12 @@ const Battle = (() => {
       f.swings = 0;
     }
     if (!hit) return { ok: true, how, roll, need, hit: false, damage: 0, note: '' };
+    const absorbed = typeof api.absorbBlow === 'function' ? api.absorbBlow(target) : null;
+    if (absorbed) {
+      const note = absorbed === 'mirror' ? 'A mirror image takes the blow.' : 'Stone skin turns the blow.';
+      return { ok: true, how, roll, need, hit: true, damage: 0, note, absorbed };
+    }
+    markDisturbed(target);
     let damage = Math.max(1, Rules.roll(dice) + damageBonus), note = '';
     if (f.side === 'party' && target.side === 'foe') {
       const tr = traits(target), required = tr.need;
@@ -507,9 +560,17 @@ const Battle = (() => {
     return { ok: true, how, roll, need, hit: true, damage, note };
   }
 
+  /* Remember a successful hit for the current round's casting interruption. */
+  function markDisturbed(target) {
+    if (!target) return;
+    target.disturbed = true;
+    if (api.b) target.disturbedRound = api.b.round;
+  }
+
   function hurt(target, n) {
     if (!target || target.dead || target.left) return num(target && target.hp);
     const amount = Math.max(0, num(n));
+    if (amount > 0) markDisturbed(target);
     delete status(target).asleep;
     if (target.side === 'foe') {
       target.hp = Math.max(0, num(target.hp) - amount);
@@ -535,8 +596,23 @@ const Battle = (() => {
     return target.hp;
   }
 
+  /* Kill outright, using the normal death threshold for each side. */
+  function kill(target) {
+    if (!target || target.left) return target ? num(target.hp) : 0;
+    if (target.side === 'foe') target.hp = 0;
+    else target.hp = -10;
+    target.dead = true;
+    target.stable = false;
+    delete status(target).stable;
+    target.steps = target.swings = target.shots = 0;
+    markDisturbed(target);
+    maybeMorale();
+    checkEnd();
+    return target.hp;
+  }
+
   function bandage(f, target) {
-    const invalid = !api.b || !active(f) || !present(target) || target === f || target.side !== f.side;
+    const invalid = !api.b || !active(f) || turnCost(f) || !present(target) || target === f || target.side !== f.side;
     if (invalid || distance(f, target) > 1 || num(target.hp) > 0) {
       return no('Choose a fallen friend beside you.');
     }
@@ -550,7 +626,7 @@ const Battle = (() => {
   }
 
   function flee(f) {
-    if (!api.b || !active(f)) return no('That fighter cannot flee.');
+    if (!api.b || !active(f) || turnCost(f)) return no('That fighter cannot flee.');
     if (f.x !== 0 && f.x !== WIDTH - 1 && f.y !== 0 && f.y !== HEIGHT - 1) return no('You must be on the edge of the board to flee.');
     f.left = true;
     f.steps = f.swings = f.shots = 0;
@@ -602,7 +678,7 @@ const Battle = (() => {
 
   function auto(f) {
     const out = [];
-    if (!api.b || api.b.result || !active(f)) return out;
+    if (!api.b || api.b.result || !active(f) || turnCost(f)) return out;
     if (f.side === 'foe' && typeof Spells !== 'undefined' && Spells && typeof Spells.foe === 'function') {
       const spell = Spells.foe(f);
       if (spell) return [spell];
@@ -610,7 +686,7 @@ const Battle = (() => {
     if (f.side === 'foe' && status(f).fleeing) return fleeingAuto(f);
     let guard = 0;
     while (guard++ < 30 && !api.b.result) {
-      const targets = api.b.fighters.filter(o => o.side !== f.side && active(o));
+      const targets = api.b.fighters.filter(o => o.side !== f.side && active(o) && !status(o).invisible);
       targets.sort((a, b) => distance(f, a) - distance(f, b) || num(a.hp) - num(b.hp) || String(a.id).localeCompare(String(b.id)));
       const target = targets.find(o => can(f, o).ok);
       if (target) {
@@ -648,7 +724,8 @@ const Battle = (() => {
     for (const f of foes) f.casts = f.cast && f.cast.list ? copy(f.cast.list) : {};
     api.b = {
       arena: options.arena || 'dungeon', surprise: options.surprise === 'party' || options.surprise === 'foe' ? options.surprise : null,
-      round: 0, order: [], turn: -1, fighters: heroes.concat(foes), blocks: {}, result: null, broken: false
+      round: 0, order: [], turn: -1, fighters: heroes.concat(foes), blocks: {},
+      clouds: options.clouds ? copy(options.clouds) : [], result: null, broken: false
     };
     placeMonsters();
     api.b.blocks = makeObstacles();
@@ -681,11 +758,15 @@ const Battle = (() => {
       }
       h.hp = hp;
       h.dead = dead;
-      if (f.poisoned && G) h.poison = { at: num(G.time) + 20 };
+      if (f.poisoned && typeof G !== 'undefined' && G) h.poison = { at: num(G.time) + 20 };
     }
     return { result: b.result, slain };
   }
 
-  Object.assign(api, { begin, newRound, now, next, free, at, reach, walk, can, attack, hurt, bandage, flee, auto, finish });
+  Object.assign(api, {
+    begin, newRound, now, next, free, at, reach, walk, can, attack, hurt, kill, bandage, flee, auto, finish,
+    checkEnd, statusOf: status, active, present, distance, saveNeed, turnCost, disturbed, markDisturbed,
+    heroRecord, traits, tags, missileInfo, startTurn
+  });
   return api;
 })();
