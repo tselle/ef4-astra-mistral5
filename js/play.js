@@ -282,7 +282,10 @@ const Play = (() => {
     if (!event || event.hidden) return;
     let color = null;
     if (event.t === 'chest') color = COLORS.chest;
-    else if (event.t === 'enc' && knownMonster(event)) color = COLORS.monster;
+    else if (event.t === 'enc') {
+      const watched = typeof Watch !== 'undefined' && Watch && typeof Watch.remembered === 'function';
+      if (watched ? Watch.remembered(event) : knownMonster(event)) color = COLORS.monster;
+    }
     if (!color) return;
     const size = Math.max(3, tile * 0.48), x = px + (tile - size) / 2, y = py + (tile - size) / 2;
     pen.fillStyle = color;
@@ -320,6 +323,7 @@ const Play = (() => {
     if (!canvas || !G) return;
     const m = World.map();
     if (!m || !Array.isArray(m.grid) || !m.grid.length) return;
+    if (!m.overland && watchAvailable() && typeof Watch.scan === 'function') Watch.scan();
     const pen = canvas.getContext && canvas.getContext('2d');
     if (!pen) return;
     const rows = m.grid.length, cols = String(m.grid[0] || '').length;
@@ -368,6 +372,9 @@ const Play = (() => {
     ensureCommands();
     const m = World.map(), dir = direction();
     if (m && m.overland && typeof Wild !== 'undefined' && Wild && typeof Wild.look === 'function') Wild.look();
+    if (!m || !m.overland) {
+      if (typeof Watch !== 'undefined' && Watch && typeof Watch.scan === 'function') Watch.scan();
+    }
     refreshHud(m, dir);
     refreshLog();
     const minimap = document.getElementById('minimap');
@@ -532,6 +539,7 @@ const Play = (() => {
     const choice = await dialogAsk('Travel', 'Choose another adventure of this campaign.', buttons, 'stay');
     if (!destinations.includes(choice)) return null;
     const answer = Adventure.travel(choice) || { ok: false, why: 'That road is closed.' };
+    if (answer && answer.ok !== false && watchAvailable() && typeof Watch.enter === 'function') Watch.enter();
     if (answer.ok === false) {
       Game.say(answer.why || 'That road is closed.', 'bad');
       await dialogTell('Travel', answer.why || 'That road is closed.');
@@ -810,6 +818,7 @@ const Play = (() => {
           Game.say(message, 'bad');
           continue;
         }
+        if (watchAvailable() && typeof Watch.enter === 'function') Watch.enter();
         Game.say('You enter ' + (place.name || 'the place') + '.', 'good');
         Game.save('auto');
         api.refresh();
@@ -960,6 +969,34 @@ const Play = (() => {
     });
   }
 
+  function watchAvailable() {
+    return typeof Watch !== 'undefined' && !!Watch;
+  }
+
+  function watchHooks() {
+    return {
+      ask: dialogAsk, tell: dialogTell, preview: fightContent,
+      fight: (groups, options, letter) => api.fight(groups, options, letter)
+    };
+  }
+
+  function rollFightGroups(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    return list.map(group => {
+      if (!Array.isArray(group)) return [String(group && group[0] || ''), 0];
+      const raw = group[1], count = typeof raw === 'number' ? raw : Rules.roll(raw);
+      return [group[0], Math.max(0, Math.floor(num(count)))];
+    });
+  }
+
+  function resolveFightGroups(groups, letter) {
+    if (watchAvailable() && typeof Watch.resolve === 'function') {
+      const context = letter === null || letter === undefined ? null : { letter, map: G.map };
+      return Watch.resolve(groups, context);
+    }
+    return rollFightGroups(groups);
+  }
+
   function monsterDef(id) {
     return typeof WORLD !== 'undefined' && WORLD && WORLD.monsters ? WORLD.monsters[id] || null : null;
   }
@@ -982,6 +1019,14 @@ const Play = (() => {
     }
   }
 
+  function previewShadow(pen, x, y, rx, ry) {
+    pen.beginPath();
+    if (typeof pen.ellipse === 'function') pen.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    else pen.arc(x, y, Math.max(rx, ry), 0, Math.PI * 2);
+    pen.fillStyle = 'rgba(0,0,0,.28)';
+    pen.fill();
+  }
+
   function fightContent(groups) {
     const list = Array.isArray(groups) ? groups : [];
     const summary = list.map(group => {
@@ -989,23 +1034,49 @@ const Play = (() => {
       return monsterName(group && group[0]) + ' × ' + String(raw === undefined || raw === null ? '?' : raw);
     }).join('; ');
     if (typeof document === 'undefined' || !document || typeof make !== 'function') return summary || 'Monsters appear.';
-    const content = make('div', '', { class: 'fight-enemies' });
+    const content = make('div', '', { class: 'fight-enemies', 'aria-label': 'Encounter preview' });
+    content.style.maxHeight = '38vh';
+    content.style.overflowY = 'auto';
+    content.style.paddingRight = '4px';
     for (const group of list) {
       const id = group && group[0], def = monsterDef(id), raw = group && group.length > 1 ? group[1] : '?';
+      const numeric = typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : null;
       const count = String(raw === undefined || raw === null ? '?' : raw), name = monsterName(id);
-      const row = make('div', '', { class: 'fight-enemy', 'data-monster': String(id) });
+      const figures = numeric === null ? 1 : numeric, many = figures > 24;
+      const shape = String(def && def.fig && def.fig.shape || '').toLowerCase();
+      const wide = ['bird', 'hydra', 'dragon', 'serpent', 'spider', 'centipede', 'insect'].includes(shape) ||
+        (shape === 'quadruped' && id !== 'rat');
+      const columns = Math.max(1, Math.min(figures, many ? 8 : figures > 12 ? 6 : figures > 4 ? 4 : figures));
+      const rows = Math.max(1, Math.ceil(figures / columns)), cellW = many ? (wide ? 72 : 54) : (wide ? 124 : 76);
+      const tall = many ? 44 : (wide ? 64 : 72), rowH = tall + 24;
       const canvas = make('canvas', '', {
-        width: '120', height: '140', class: 'fight-figure', role: 'img', 'aria-label': name + ' figure',
-        'data-monster': String(id)
+        width: String(Math.max(96, columns * cellW + 12)), height: String(rows * rowH + 8),
+        class: 'fight-figure', role: 'img', 'aria-label': name + ', ' + count + ' figures',
+        'data-monster': String(id), 'data-count': count, 'data-figures': String(figures), 'data-preview': 'true'
       });
+      canvas.style.display = 'block';
+      canvas.style.maxWidth = '100%';
+      canvas.style.height = 'auto';
       let pen = null;
       try { pen = canvas.getContext && canvas.getContext('2d'); } catch (error) { pen = null; }
       if (pen && typeof View !== 'undefined' && View && typeof View.figure === 'function') {
         const fig = Object.assign({ shape: 'humanoid', tall: 6, colors: { main: '#8a6a52', second: '#4a3a32' } },
           def && def.fig ? def.fig : {}, { monster: id });
-        const tall = Math.max(48, Math.min(96, num(fig.tall, 6) * 18));
-        try { View.figure(pen, fig, 60, 130, tall); } catch (error) { /* The name and count remain readable. */ }
+        for (let n = 0; n < figures; n++) {
+          const rowIndex = Math.floor(n / columns), col = n % columns;
+          const x = 6 + col * cellW + cellW / 2 + (rowIndex % 2 ? cellW * 0.16 : 0);
+          const groundY = 8 + rowIndex * rowH + rowH - 10;
+          try {
+            previewShadow(pen, x, groundY + 2, Math.max(10, cellW * 0.22), 4);
+            View.figure(pen, fig, x, groundY, tall);
+          } catch (error) { /* The name and count remain readable. */ }
+        }
       }
+      const row = make('div', '', { class: 'fight-enemy', 'data-monster': String(id) });
+      row.style.display = 'flex';
+      row.style.alignItems = 'center';
+      row.style.flexWrap = 'wrap';
+      row.style.gap = '8px';
       row.append(canvas, make('p', name + ' × ' + count, { class: 'fight-count' }));
       content.append(row);
     }
@@ -1102,6 +1173,7 @@ const Play = (() => {
       Game.say('The encounter is no longer there.', 'bad');
       return null;
     }
+    if (watchAvailable() && typeof Watch.encounter === 'function') return Watch.encounter(result, watchHooks());
     await dialogTell('Encounter', event.text || describeResult(result));
     const options = await prepareFight({ arena: event.arena || (m && m.arena) || 'dungeon' }, event);
     if (!options) return null;
@@ -1118,11 +1190,15 @@ const Play = (() => {
 
   async function afterStep() {
     applyPoison();
-    const groups = overland() ? null : Adventure.wander();
     if (!G || !Game.able().length) {
       if (G) await showDefeat();
       return;
     }
+    if (!overland() && watchAvailable() && typeof Watch.afterStep === 'function') {
+      const watched = await Watch.afterStep(watchHooks());
+      if (watched && watched.handled) return watched;
+    }
+    const groups = overland() ? null : Adventure.wander();
     if (groups) {
       const m = World.map();
       await wanderingFight(groups, { arena: (m && m.arena) || 'dungeon' });
@@ -1197,12 +1273,16 @@ const Play = (() => {
     api.busy = true;
     stopHold();
     try {
-      options = options || {};
+      options = Object.assign({}, options || {});
+      groups = resolveFightGroups(groups, letter);
       markFightSeen(groups);
       api.refresh();
-      await dialogTell('Fight', fightContent(groups));
-      const end = await BattleView.run(groups, options);
+      if (!options.skipPreview) await dialogTell('Fight', fightContent(groups));
+      const battleOptions = Object.assign({}, options);
+      delete battleOptions.skipPreview;
+      const end = await BattleView.run(groups, battleOptions);
       if (!end) return end;
+      if (end.result === 'fled' && letter !== null && watchAvailable() && typeof Watch.fled === 'function') Watch.fled(letter);
       if (end.result === 'win') {
         const got = Adventure.won(letter, end.slain || []), lines = fightRewardLines(got);
         for (const line of lines) Game.say(line, 'good');
@@ -1232,6 +1312,13 @@ const Play = (() => {
       if (!opening) {
         Game.say('You leave the chest.');
         return;
+      }
+      if (watchAvailable() && typeof Watch.touch === 'function') {
+        const hidden = Watch.touch(result.letter);
+        if (hidden) {
+          const end = await Watch.encounter({ type: 'fight', letter: hidden }, watchHooks(), { ambush: true });
+          if (!wonBattle(end) || !G || !Game.able().length) return;
+        }
       }
       const got = Adventure.open(result.letter) || { ok: false, why: 'The chest cannot be opened.' };
       if (got.ok === false) {
@@ -1308,6 +1395,13 @@ const Play = (() => {
       Game.say('You leave the items on the ground.');
       return;
     }
+    if (watchAvailable() && typeof Watch.touchGround === 'function') {
+      const hidden = Watch.touchGround();
+      if (hidden) {
+        const end = await Watch.encounter({ type: 'fight', letter: hidden }, watchHooks(), { ambush: true });
+        if (!wonBattle(end) || !G || !Game.able().length) return;
+      }
+    }
     const byMap = G.ground && G.ground[G.map], key = G.x + ',' + G.y;
     const taking = Array.isArray(byMap && byMap[key]) ? byMap[key].slice() : ground.slice();
     if (byMap) byMap[key] = [];
@@ -1328,10 +1422,13 @@ const Play = (() => {
       lastWasWall = true;
       return;
     }
+    const watchAfter = !overland() && ['trap', 'chest', 'text'].includes(result.type) &&
+      watchAvailable() && typeof Watch.afterStep === 'function';
     if (result.type !== 'step') stopHold();
     lastWasWall = false;
     if (result.type === 'stairs') {
       const id = result.map || G.map, m = WORLD.maps[id];
+      if (watchAvailable() && typeof Watch.enter === 'function') Watch.enter(id);
       Game.say('You enter ' + (m && m.name ? m.name : id) + '.', 'good');
       Game.save('auto');
       return;
@@ -1346,6 +1443,7 @@ const Play = (() => {
         if (choice === 'leave' || choice === 'Leave' || choice === 'yes' || choice === true) {
           World.leave();
           const destination = World.map();
+          if (watchAvailable() && typeof Watch.enter === 'function') Watch.enter();
           Game.say('You leave ' + (from && from.name ? from.name : G.map) + ' for ' +
             (destination && destination.name ? destination.name : G.map) + '.', 'good');
           Game.save('auto');
@@ -1382,6 +1480,7 @@ const Play = (() => {
         await takeGround(result);
         await afterStep();
       } else Game.say(describeResult(result));
+      if (watchAfter) await Watch.afterStep(watchHooks());
     } finally {
       api.busy = false;
       api.refresh();
@@ -1791,6 +1890,7 @@ const Play = (() => {
     Screens.show('game');
     if (!G) return;
     const m = World.map();
+    if (m && !m.overland && watchAvailable() && typeof Watch.visit === 'function') Watch.visit();
     if (m && m.overland && typeof Wild !== 'undefined' && Wild && typeof Wild.look === 'function') Wild.look();
     else if (m) World.look();
     lastWasWall = false;
@@ -1904,7 +2004,7 @@ const Play = (() => {
     start, refresh, key, happen, fight, hold, release, releaseAll: stopHold, held,
     map: showMap, journal, menu, bestiary, howToPlay, help: howToPlay,
     exportCompany, exportCampaign, exportJourney, exportMenu,
-    search, camp, drawMap
+    search, camp, drawMap, fightPreview: fightContent
   });
   return api;
 })();

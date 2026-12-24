@@ -723,12 +723,9 @@ const View = (() => {
 
   function visualCount(group, first, letter) {
     const raw = group[1];
-    if (first) {
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 3) return 3;
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw === 2) return 2;
-      return 2 + textHash(letter) % 2;
-    }
-    if (typeof raw === 'number' && Number.isFinite(raw)) return clamp(Math.floor(raw), 1, 2);
+    if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.floor(raw));
+    if (typeof raw === 'string' && /^\d+$/.test(raw)) return Number(raw);
+    if (first) return 2 + textHash(letter) % 2;
     return 2;
   }
 
@@ -741,17 +738,18 @@ const View = (() => {
       /* Clone the sprite so the immutable WORLD definition keeps its identity. */
       const fig = def && def.fig ? Object.assign({}, def.fig, { monster: group[0] }) : fallback;
       const count = visualCount(group, i === 0, letter);
-      for (let n = 0; n < count; n++) {
-        entries.push({ fig });
-      }
+      for (let n = 0; n < count; n++) entries.push({ fig });
     }
-    const total = entries.length, spacing = total > 8 ? 0.14 : 0.24;
-    return entries.map((entry, i) => ({
-      x: x + 0.5,
-      y: y + 0.5,
-      fig: entry.fig,
-      offset: (i - (total - 1) / 2) * spacing
-    }));
+    const total = entries.length, columns = total === 0 ? 1 : total > 12 ? 4 : total > 6 ? 3 : total;
+    return entries.map((entry, i) => {
+      const row = Math.floor(i / columns), col = i % columns;
+      const inRow = Math.min(columns, total - row * columns);
+      const stagger = row === 0 ? 0 : row % 2 ? 0.1 : -0.1;
+      return {
+        x: x + 0.5, y: y + 0.5, fig: entry.fig,
+        offset: (col - (inRow - 1) / 2) * 0.24 + stagger, forward: row * 0.16
+      };
+    });
   }
 
   function collectFigures(m) {
@@ -766,7 +764,12 @@ const View = (() => {
         const event = World.event(x, y);
         if (!event) continue;
         if (event.t === 'chest') out.push(propFigure(x, y, 'chest', { prop: event.prop }));
-        else if (event.t === 'enc' && !event.hidden) out.push(...monsterFigures(event, x, y, event.letter));
+        else if (event.t === 'enc' && !event.hidden) {
+          const watched = typeof Watch !== 'undefined' && Watch && typeof Watch.visible === 'function';
+          if (watched && !Watch.visible(event)) continue;
+          const source = watched && typeof Watch.groups === 'function' ? Object.assign({}, event, { mons: Watch.groups(event) }) : event;
+          out.push(...monsterFigures(source, x, y, event.letter));
+        }
         else if (event.t === 'text' && event.prop) out.push(propFigure(x, y, event.prop));
       }
     }
@@ -838,10 +841,11 @@ const View = (() => {
       wallDistances[column] = cast.distance;
       paintColumn(image.data, width, height, column, rayX, rayY, eyeX, eyeY, cast, m, angle);
     }
+    if (typeof Watch !== 'undefined' && Watch && typeof Watch.scan === 'function') Watch.scan();
     const figures = collectFigures(m), placed = [];
     for (let i = 0; i < figures.length; i++) {
-      const f = figures[i], offset = num(f.offset, 0), perpX = -dirY, perpY = dirX;
-      const fx = f.x + perpX * offset - eyeX, fy = f.y + perpY * offset - eyeY;
+      const f = figures[i], offset = num(f.offset, 0), forward = num(f.forward, 0), perpX = -dirY, perpY = dirX;
+      const fx = f.x + perpX * offset + dirX * forward - eyeX, fy = f.y + perpY * offset + dirY * forward - eyeY;
       const depth = fx * dirX + fy * dirY;
       if (depth < 0.2) continue;
       const across = (fy * dirX - fx * dirY) / depth / FOV;
@@ -1736,9 +1740,9 @@ const View = (() => {
       }
     }
     const legs = [
-      { p: [[-21, -43], [-30, -29], [-34, -16], [-38, -5]], c: second, d: -1 },
+      { p: [[-21, -43], [-30, -29], [-34, -16], [-38, -5]], c: second, d: 1 },
       { p: [[17, -44], [27, -30], [34, -17], [38, -5]], c: second, d: 1 },
-      { p: [[-12, -42], [-4, -28], [-9, -16], [-15, -4]], c: main, d: -1 },
+      { p: [[-12, -42], [-4, -28], [-9, -16], [-15, -4]], c: main, d: 1 },
       { p: [[25, -43], [36, -29], [34, -16], [29, -4]], c: main, d: 1 }
     ];
     for (let i = 0; i < legs.length; i++) {
