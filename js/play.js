@@ -8,7 +8,12 @@ const Play = (() => {
     q: 'left', e: 'right'
   };
   const TURN_KEYS = { a: -1, arrowleft: -1, d: 1, arrowright: 1 };
-  const HOLD_KEYS = new Set(['w', 'arrowup', 's', 'arrowdown', 'q', 'e', 'a', 'arrowleft', 'd', 'arrowright']);
+  const HOLD_KEYS = new Set(['w', 'arrowup', 's', 'arrowdown', 'q', 'e', 'z', 'c', 'a', 'arrowleft', 'd', 'arrowright']);
+  const WILD_KEYS = {
+    w: [0, -1], arrowup: [0, -1], a: [-1, 0], arrowleft: [-1, 0],
+    s: [0, 1], arrowdown: [0, 1], d: [1, 0], arrowright: [1, 0],
+    q: [-1, -1], e: [1, -1], z: [-1, 1], c: [1, 1]
+  };
   const COLORS = {
     background: '#171922', wall: '#555762', floor: '#a89f8a', grass: '#66784f',
     door: '#b07a45', service: '#e3b54a', stairs: '#b9a5e2', gate: '#c8502c',
@@ -39,6 +44,16 @@ const Play = (() => {
     return ((value % 4) + 4) % 4;
   }
 
+  function overland() {
+    const m = typeof World !== 'undefined' && World && typeof World.map === 'function' ? World.map() : null;
+    return !!(m && m.overland);
+  }
+
+  function terrainName(letter) {
+    const names = { '.': 'grass', '=': 'road', '+': 'bridge', T: 'forest', n: 'hills', '%': 'fen', '^': 'mountain', '~': 'river' };
+    return names[letter] || 'grass';
+  }
+
   function gameShowing() {
     if (typeof document === 'undefined') return false;
     const screen = document.getElementById('game');
@@ -65,6 +80,7 @@ const Play = (() => {
 
   function hold(key) {
     key = normalize(key);
+    if (!overland() && (key === 'z' || key === 'c')) return false;
     if (!HOLD_KEYS.has(key) || !G || !gameShowing() || dialogOpen() || api.busy) return false;
     if (held(key)) return true;
     stopHold();
@@ -124,8 +140,15 @@ const Play = (() => {
 
   function ensureCommands() {
     const bar = document.getElementById('cmdbar');
-    if (!bar || bar.dataset.playReady === 'true') return;
-    const commands = [
+    if (!bar || bar.getAttribute('aria-label') === 'Battle commands') return;
+    const wild = overland(), mode = wild ? 'wild' : 'local';
+    if (bar.dataset.playMode === mode) return;
+    const commands = wild ? [
+      ['North', 'w', 'move'], ['Northwest', 'q', 'move'], ['Northeast', 'e', 'move'],
+      ['West', 'a', 'move'], ['East', 'd', 'move'], ['Southwest', 'z', 'move'],
+      ['South', 's', 'move'], ['Southeast', 'c', 'move'], ['Visit', 'enter', 'action'],
+      ['Camp', 'r', 'action'], ['Map', 'm', 'action'], ['Journal', 'j', 'action'], ['Menu', 'escape', 'action']
+    ] : [
       ['Turn left', 'a', 'turn'], ['Forward', 'w', 'move'], ['Turn right', 'd', 'turn'],
       ['Left', 'q', 'move'], ['Back', 's', 'move'], ['Right', 'e', 'move'],
       ['Search', 'f', 'action'], ['Camp', 'r', 'action'], ['Map', 'm', 'action'],
@@ -134,6 +157,7 @@ const Play = (() => {
     bar.replaceChildren();
     bar.setAttribute('aria-label', 'Game commands');
     for (const [label, key, kind] of commands) bar.append(commandButton(label, key, kind));
+    bar.dataset.playMode = mode;
     bar.dataset.playReady = 'true';
   }
 
@@ -147,17 +171,24 @@ const Play = (() => {
   function refreshHud(m, dir) {
     const hud = document.getElementById('hud');
     if (!hud) return;
-    const place = m && m.name ? m.name : G.map;
+    const wild = !!(m && m.overland);
+    const here = wild && typeof Wild !== 'undefined' && Wild && typeof Wild.site === 'function' ? Wild.site(G.x, G.y) : null;
+    const place = here && here.name ? here.name : (m && m.name ? m.name : G.map);
     const facing = World.FACING[dir] || 'north';
+    const letter = wild && typeof Wild !== 'undefined' && Wild && typeof Wild.at === 'function' ? Wild.at(G.x, G.y) : World.at(G.x, G.y);
     const children = [
       make('span', place, { class: 'hud-place' }),
       make('span', ' · ', { class: 'hud-separator', 'aria-hidden': 'true' }),
-      make('span', 'facing ' + facing, { class: 'hud-facing' }),
+      make('span', wild ? terrainName(letter) : 'facing ' + facing, { class: wild ? 'hud-terrain' : 'hud-facing' }),
       make('span', ' · ', { class: 'hud-separator', 'aria-hidden': 'true' }),
       make('span', Game.clock(num(G.time)), { class: 'hud-clock' }),
       make('span', ' · ', { class: 'hud-separator', 'aria-hidden': 'true' }),
       make('span', num(G.gold) + ' gold', { class: 'hud-gold' })
     ];
+    if (wild && num(G.march) >= 600) {
+      children.push(make('span', ' · ', { class: 'hud-separator', 'aria-hidden': 'true' }),
+        make('span', 'weary', { class: 'hud-weary bad' }));
+    }
     for (const hero of Game.party()) {
       const hp = num(hero.hp), max = Math.max(1, num(hero.maxhp, hp));
       const percent = Math.max(0, Math.min(100, hp * 100 / max));
@@ -286,7 +317,8 @@ const Play = (() => {
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         if (!World.seen(x, y)) continue;
-        const letter = World.at(x, y), px = originX + x * tile, py = originY + y * tile;
+        const letter = m.overland && typeof Wild !== 'undefined' && Wild && typeof Wild.at === 'function' ? Wild.at(x, y) : World.at(x, y);
+        const px = originX + x * tile, py = originY + y * tile;
         pen.fillStyle = squareColor(letter, m);
         pen.fillRect(px, py, tile, tile);
         pen.strokeStyle = COLORS.grid;
@@ -314,6 +346,7 @@ const Play = (() => {
     if (!G || typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
     ensureCommands();
     const m = World.map(), dir = direction();
+    if (m && m.overland && typeof Wild !== 'undefined' && Wild && typeof Wild.look === 'function') Wild.look();
     refreshHud(m, dir);
     refreshLog();
     const minimap = document.getElementById('minimap');
@@ -323,14 +356,514 @@ const Play = (() => {
     if (view) view.hidden = overland;
     if (over) over.hidden = !overland;
     if (overland) {
+      wireOverlandClick();
       if (typeof WildView !== 'undefined' && WildView && typeof WildView.draw === 'function') WildView.draw();
     } else if (typeof View !== 'undefined' && View && typeof View.draw === 'function') View.draw();
     updateCommands();
   }
 
+  function wildPlace(letter) {
+    const m = World.map();
+    if (!m || !m.overland) return null;
+    const here = letter || (typeof Wild !== 'undefined' && Wild && typeof Wild.at === 'function' ? Wild.at(G.x, G.y) : World.at(G.x, G.y));
+    const place = m.sites && own(m.sites, here) ? m.sites[here] : null;
+    return place ? Object.assign({}, place, { letter: here }) : null;
+  }
+
+  function currentWildPlace() {
+    return wildPlace();
+  }
+
+  function siteKey(letter) {
+    return typeof Wild !== 'undefined' && Wild && typeof Wild.key === 'function' ? Wild.key(letter) : 'site:' + G.map + ':' + letter;
+  }
+
+  function setFlag(key, value = true) {
+    if (!G) return;
+    if (!G.flags) G.flags = {};
+    G.flags[key] = value;
+  }
+
+  function healKey(letter) {
+    return 'heal:' + G.map + ':' + letter;
+  }
+
+  function healAvailable(place) {
+    if (!G || !place || !place.heal) return false;
+    const key = healKey(place.letter);
+    if (!G.flags || !own(G.flags, key)) return true;
+    const last = Number(G.flags[key]);
+    if (!Number.isFinite(last)) return true;
+    return num(G.time) - last >= 7 * 1440;
+  }
+
+  function siteText(place) {
+    const finished = !!(G.flags && G.flags[siteKey(place.letter)]);
+    const original = place.text || (place.fight && place.fight.text) || (place.cache && place.cache.text) || '';
+    if (finished && place.after) return place.after;
+    if (place.heal && !healAvailable(place) && place.done) return place.done;
+    return original;
+  }
+
+  function siteContent(place, text, message) {
+    if (typeof document === 'undefined' || typeof make !== 'function') return text || '';
+    const content = make('div', '', { class: 'site-dialog' });
+    if (message) content.append(make('p', message, { class: 'site-message' }));
+    content.append(make('p', text || 'There is nothing more to do here.'));
+    return content;
+  }
+
+  function revealPlace(place) {
+    const ref = place && place.reveal;
+    if (!Array.isArray(ref) || ref.length < 2 || !G) return false;
+    const id = String(ref[0]), letter = String(ref[1]), target = WORLD.maps[id];
+    if (!target || !Array.isArray(target.grid)) return false;
+    if (!G.seen) G.seen = {};
+    const width = String(target.grid[0] || '').length, height = target.grid.length;
+    if (!Array.isArray(G.seen[id]) || G.seen[id].length !== width * height) G.seen[id] = new Array(width * height).fill(0);
+    let found = false;
+    for (let y = 0; y < height; y++) {
+      const row = String(target.grid[y] || '');
+      for (let x = 0; x < row.length; x++) {
+        const mods = G.mods && G.mods[id], changed = mods && mods[x + ',' + y];
+        if (row[x] !== letter && changed !== letter) continue;
+        G.seen[id][y * width + x] = 1;
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  function blessSite(place) {
+    if (!G || !place || !place.holy) return { ok: false, why: 'There is no blessing here.' };
+    if (G.flags && G.flags[siteKey(place.letter)]) return { ok: false, why: 'The blessing has already been received.' };
+    const xp = Math.max(0, Math.floor(num(place.xp))), heroes = Adventure.living();
+    for (const hero of heroes) Rules.award(hero, xp);
+    setFlag(siteKey(place.letter));
+    const message = 'The blessing grants ' + xp + ' experience to each living marcher.';
+    Game.say(message, 'good');
+    Game.save('auto');
+    return { ok: true, text: message };
+  }
+
+  function healSite(place) {
+    if (!G || !place || !place.heal) return { ok: false, why: 'There is no healer here.' };
+    if (!healAvailable(place)) return { ok: false, why: place.done || 'The healer will return in seven days.' };
+    for (const hero of Game.party()) {
+      hero.poison = null;
+      hero.poisoned = false;
+      if (hero.dead) continue;
+      hero.hp = Math.max(1, num(hero.maxhp, num(hero.hp)));
+      hero.dead = false;
+    }
+    setFlag(healKey(place.letter), num(G.time));
+    const message = 'Everyone is healed, and poison leaves their blood.';
+    Game.say(message, 'good');
+    Game.save('auto');
+    return { ok: true, text: message };
+  }
+
+  function siteRumor() {
+    const mod = Adventure.module() || {}, rumors = Array.isArray(mod.rumors) ? mod.rumors : [];
+    if (!rumors.length) return { ok: false, why: 'There are no rumors to hear.' };
+    if (num(G.gold) < 2) return { ok: false, why: 'A rumor costs 2 gold.' };
+    if (!G.rumors || typeof G.rumors !== 'object') G.rumors = {};
+    if (Array.isArray(G.rumors)) {
+      const old = G.rumors.slice();
+      G.rumors = {};
+      old.forEach((text, i) => { G.rumors[i] = text; });
+    }
+    const index = Object.keys(G.rumors).length, rumor = rumors[index % rumors.length];
+    G.rumors[index] = rumor;
+    G.gold = num(G.gold) - 2;
+    Game.note(rumor);
+    Game.say(rumor, 'magic');
+    Game.save('auto');
+    return { ok: true, text: rumor };
+  }
+
+  function campaignDestinations() {
+    let campaign = null;
+    if (typeof Exchange !== 'undefined' && Exchange && typeof Exchange.campaignOf === 'function') campaign = Exchange.campaignOf(G.module);
+    if (!campaign && typeof WORLD !== 'undefined' && Array.isArray(WORLD.campaigns)) {
+      campaign = WORLD.campaigns.find(c => c && Array.isArray(c.order) && c.order.includes(G.module));
+    }
+    const mod = Adventure.module() || {}, order = campaign && Array.isArray(campaign.order) ? campaign.order : (mod.next ? [mod.next] : []);
+    const out = [];
+    for (const id of order) if (id !== G.module && own(WORLD.modules, id) && !out.includes(id)) out.push(id);
+    return out;
+  }
+
+  async function travelDialog() {
+    const destinations = campaignDestinations();
+    if (!destinations.length) {
+      const text = 'There are no other adventures in this campaign to travel to.';
+      Game.say(text);
+      await dialogTell('Travel', text);
+      return null;
+    }
+    const buttons = destinations.map(id => {
+      const mod = WORLD.modules[id] || {};
+      return ['Travel to ' + (mod.name || id), id];
+    });
+    buttons.push(['Stay here', 'stay']);
+    const choice = await dialogAsk('Travel', 'Choose another adventure of this campaign.', buttons, 'stay');
+    if (!destinations.includes(choice)) return null;
+    const answer = Adventure.travel(choice) || { ok: false, why: 'That road is closed.' };
+    if (answer.ok === false) {
+      Game.say(answer.why || 'That road is closed.', 'bad');
+      await dialogTell('Travel', answer.why || 'That road is closed.');
+      return answer;
+    }
+    const mod = WORLD.modules[choice] || {};
+    Game.say('The company travels to ' + (mod.name || choice) + '.', 'good');
+    Game.save('auto');
+    api.refresh();
+    return answer;
+  }
+
+  function safeTown() {
+    const m = World.map();
+    if (!m) return false;
+    if (!m.overland) return !!m.safe;
+    const place = currentWildPlace();
+    return !!(place && (place.home || place.hamlet || place.bed));
+  }
+
+  function afterWildMove(dx, dy) {
+    const result = Wild.move(dx, dy);
+    lastWasWall = false;
+    if (result.type === 'blocked') {
+      stopHold();
+      Game.say('The way is blocked.', 'bad');
+      api.refresh();
+      return result;
+    }
+    if (result.type !== 'step') applyPoison();
+    let pending;
+    try {
+      pending = api.happen(result);
+    } catch (error) {
+      api.refresh();
+      throw error;
+    }
+    api.refresh();
+    if (pending && typeof pending.then === 'function') {
+      return pending.then(() => api.refresh(), error => {
+        Game.say(error && error.message ? error.message : 'That could not be completed.', 'bad');
+        api.refresh();
+      });
+    }
+    return pending;
+  }
+
+  function wireOverlandClick() {
+    if (typeof document === 'undefined') return;
+    const canvas = document.getElementById('overCanvas');
+    if (!canvas || canvas.dataset.playClick === 'true') return;
+    canvas.dataset.playClick = 'true';
+    canvas.addEventListener('click', event => {
+      if (!G || !overland() || !gameShowing() || dialogOpen() || api.busy || canvas.hidden) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = (event.clientX - rect.left) * canvas.width / rect.width;
+      const py = (event.clientY - rect.top) * canvas.height / rect.height;
+      const tile = num(canvas.dataset.tile, 44);
+      let originX = Number(canvas.dataset.originX), originY = Number(canvas.dataset.originY);
+      if (!Number.isFinite(originX)) originX = canvas.width / 2 - (G.x + 0.5) * tile;
+      if (!Number.isFinite(originY)) originY = canvas.height / 2 - (G.y + 0.5) * tile;
+      const tx = Math.floor((px - originX) / tile), ty = Math.floor((py - originY) / tile);
+      const dx = Math.sign(tx - G.x), dy = Math.sign(ty - G.y);
+      if (dx || dy) afterWildMove(dx, dy);
+    });
+  }
+
+  function visitHere() {
+    if (!overland()) return null;
+    const place = currentWildPlace();
+    if (!place) {
+      Game.say('There is no place here to visit.');
+      return null;
+    }
+    return api.happen({ type: 'site', letter: place.letter });
+  }
+
+  function groupDescription(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    if (!list.length) return 'Monsters appear.';
+    return list.map(group => {
+      const raw = group && group.length > 1 ? group[1] : '?';
+      return monsterName(group && group[0]) + ' × ' + String(raw === undefined || raw === null ? '?' : raw);
+    }).join('; ');
+  }
+
+  function slowestOwnMove() {
+    const moves = Game.able().map(hero => Rules.sheet(hero).move).filter(Number.isFinite);
+    return moves.length ? Math.min(...moves) : 12;
+  }
+
+  function slowestFoeMove(groups) {
+    const moves = [];
+    for (const group of Array.isArray(groups) ? groups : []) {
+      const def = monsterDef(group && group[0]);
+      const move = def && (def.mv !== undefined ? def.mv : def.move);
+      if (Number.isFinite(Number(move))) moves.push(Number(move));
+    }
+    return moves.length ? Math.min(...moves) : 12;
+  }
+
+  function evadeChance(result) {
+    let chance = 50 + 6 * (slowestOwnMove() - slowestFoeMove(result && result.mons));
+    const arena = result && result.arena, letter = Wild.at(G.x, G.y);
+    if (arena === 'forest' || arena === 'hills' || letter === 'T' || letter === 'n') chance += 10;
+    if (Game.able().some(hero => hero.cls === 'R')) chance += 10;
+    return Math.max(5, Math.min(95, Math.round(chance)));
+  }
+
+  async function meeting(result) {
+    const groups = result && Array.isArray(result.mons) ? result.mons : [];
+    if (result && result.pass) {
+      const text = groupDescription(groups) + '. They wave the company on and wish it a safe road. There is no fight.';
+      Game.say(text, 'good');
+      await dialogTell('Meeting', text);
+      return { result: 'passed' };
+    }
+    const chance = evadeChance(result), options = { arena: (result && result.arena) || 'plains' };
+    let message = groupDescription(groups) + '. They have seen the company.';
+    while (G) {
+      const buttons = [['Fight', 'fight'], ['Evade (' + chance + '%)', 'evade']];
+      if (result && result.toll) buttons.push(['Pay 5 gold', 'pay']);
+      buttons.push(['Leave', 'leave']);
+      const choice = await dialogAsk('Meeting', message, buttons, 'leave');
+      if (choice === 'fight') return api.fight(groups, options, null);
+      if (choice === 'evade') {
+        G.time = num(G.time) + 30;
+        G.march = num(G.march) + 30;
+        applyPoison();
+        if (!Game.able().length) {
+          await showDefeat();
+          return null;
+        }
+        const escaped = Rules.d(100) <= chance;
+        Game.save('auto');
+        if (escaped) {
+          const text = 'The company slips away after thirty minutes.';
+          Game.say(text, 'good');
+          return { result: 'evaded' };
+        }
+        message = 'They catch the company. There is no way past but through.';
+        Game.say(message, 'bad');
+        return api.fight(groups, options, null);
+      }
+      if (choice === 'pay' && result && result.toll) {
+        if (num(G.gold) < 5) {
+          message = 'They want 5 gold, and the purse is short.';
+          Game.say(message, 'bad');
+          continue;
+        }
+        G.gold = num(G.gold) - 5;
+        const text = 'The company pays 5 gold and passes without a fight.';
+        Game.say(text, 'good');
+        Game.save('auto');
+        await dialogTell('Toll', text);
+        return { result: 'paid' };
+      }
+      Game.say('The company leaves the meeting behind.');
+      return null;
+    }
+    return null;
+  }
+
+  function chooseWildMeeting(letter, dark) {
+    const m = World.map(), ground = letter === '+' ? '=' : letter;
+    const table = m && m.enc && (m.enc[ground] || m.enc['.']);
+    if (!Array.isArray(table)) return null;
+    const eligible = table.filter(entry => entry && !(entry.night && !dark) && !(entry.day && dark));
+    const total = eligible.reduce((sum, entry) => sum + Math.max(0, num(entry.w)), 0);
+    if (total <= 0) return null;
+    let roll = Rules.random() * total;
+    for (const entry of eligible) {
+      roll -= Math.max(0, num(entry.w));
+      if (roll < 0) return entry;
+    }
+    return eligible[eligible.length - 1] || null;
+  }
+
+  async function wildCamp() {
+    stopHold();
+    if (!G) return null;
+    if (!Game.able().length) return defeatWithBusy();
+    const oldBusy = api.busy, poisonBefore = poisonSnapshot(), place = currentWildPlace();
+    const holy = !!(place && place.holy);
+    api.busy = true;
+    let answer = { ok: true };
+    try {
+      api.refresh();
+      G.time = num(G.time) + 480;
+      G.march = num(G.march) + 480;
+      applyPoison(poisonBefore);
+      if (!Game.able().length) {
+        await showDefeat();
+        return null;
+      }
+      const chosen = !holy && Rules.d(100) <= 35 ? chooseWildMeeting(Wild.at(G.x, G.y), Wild.night()) : null;
+      if (chosen && Array.isArray(chosen.mons)) {
+        const ground = (Wild.GROUND && (Wild.GROUND[Wild.at(G.x, G.y)] || Wild.GROUND['.'])) || {};
+        Game.say('Something finds the camp.', 'bad');
+        answer = { ok: false, why: 'Something attacks the camp.', mons: chosen.mons };
+        await meeting({ type: 'meet', mons: chosen.mons, toll: !!chosen.toll, pass: !!chosen.pass,
+          arena: ground.arena || 'plains', minutes: 480 });
+        Game.save('auto');
+      } else {
+        G.march = 0;
+        const healed = [];
+        for (const hero of Adventure.living()) {
+          const before = num(hero.hp), maximum = Math.max(before, num(hero.maxhp, before));
+          hero.hp = Math.min(maximum, before + 1);
+          Rules.fillPrep(hero);
+          Rules.ready(hero);
+          if (hero.hp > before) {
+            const gain = hero.hp - before;
+            healed.push(hero.name + ' heals ' + gain + ' hit point' + (gain === 1 ? '' : 's') + '.');
+          }
+        }
+        Game.say('You sleep for eight hours.', 'good');
+        if (healed.length) for (const line of healed) Game.say(line, 'good');
+        else Game.say('The company rests; nobody needed healing.');
+        Game.save('auto');
+      }
+    } catch (error) {
+      Game.say(error && error.message ? error.message : 'The camp could not be completed.', 'bad');
+    } finally {
+      api.busy = oldBusy;
+      api.refresh();
+    }
+    return answer;
+  }
+
+  async function fightWildSite(place) {
+    const scout = place.fight.scout || place.fight.text || 'The enemy is ready.';
+    const choice = await dialogAsk(place.name || 'Lair', scout, [['Fight', 'fight'], ['Leave', 'leave']], 'leave');
+    if (choice !== 'fight') return null;
+    /* A null letter awards monster rewards; Wild.collect pays the place once. */
+    const end = await api.fight(place.fight.mons, { arena: place.fight.arena || 'plains' }, null);
+    if (!wonBattle(end)) return end;
+    const got = Wild.collect(place.letter) || { gold: 0, items: [] };
+    const reward = rewardText(got, 'The lair is empty.');
+    Game.say(reward, num(got.gold) > 0 || (got.items && got.items.length) ? 'good' : '');
+    reportDeed(place.fight);
+    Game.save('auto');
+    return end;
+  }
+
+  async function wildSite(result) {
+    const place = wildPlace(result && result.letter);
+    if (!place) {
+      Game.say('There is no such place here.', 'bad');
+      return;
+    }
+    const letter = place.letter, mapId = G.map;
+    let message = '';
+    while (G && G.map === mapId) {
+      const done = !!(G.flags && G.flags[siteKey(letter)]), buttons = [];
+      if (place.enter || place.home) buttons.push([place.home ? 'Enter ' + place.name : 'Enter', 'enter']);
+      if (place.fight && !done) buttons.push(['Fight', 'fight']);
+      if (place.cache && !done) buttons.push(['Take the cache', 'cache']);
+      if (place.holy && !done) buttons.push(['Receive the blessing', 'holy']);
+      if (place.heal && healAvailable(place)) buttons.push(['Heal the company', 'heal']);
+      if (place.hamlet || place.bed) {
+        buttons.push(['Stay at the inn', 'inn'], ['Hear a rumor', 'rumor'], ['Save', 'save']);
+      }
+      if (place.reveal && !done) buttons.push(['Ask what lies ahead', 'reveal']);
+      if (place.road) buttons.push(['Travel by road', 'road']);
+      if (place.shop) buttons.push(['Visit the shop', 'shop']);
+      buttons.push(['Leave', 'leave']);
+      const choice = await dialogAsk(place.name || 'Place', siteContent(place, siteText(place), message), buttons, 'leave');
+      message = '';
+      if (!choice || choice === 'leave' || choice === 'Leave') return;
+      if (choice === 'enter') {
+        const answer = Wild.enter(letter) || { ok: false, why: 'There is no way in.' };
+        if (answer.ok === false) {
+          message = answer.why || 'There is no way in.';
+          Game.say(message, 'bad');
+          continue;
+        }
+        Game.say('You enter ' + (place.name || 'the place') + '.', 'good');
+        Game.save('auto');
+        api.refresh();
+        return;
+      }
+      if (choice === 'fight' && place.fight) {
+        const end = await fightWildSite(place);
+        if (end && end.result === 'fled') message = 'You step back; the lair remains.';
+        continue;
+      }
+      if (choice === 'cache' && place.cache) {
+        const got = Wild.collect(letter) || { gold: 0, items: [] }, reward = rewardText(got, 'The cache is empty.');
+        Game.say(reward, num(got.gold) > 0 || (got.items && got.items.length) ? 'good' : '');
+        reportDeed(place.cache);
+        Game.save('auto');
+        message = reward;
+        continue;
+      }
+      if (choice === 'holy' && place.holy) {
+        const answer = blessSite(place);
+        message = answer.text || answer.why || '';
+        if (answer.ok === false) Game.say(message, 'bad');
+        continue;
+      }
+      if (choice === 'heal' && place.heal) {
+        const answer = healSite(place);
+        message = answer.text || answer.why || '';
+        if (answer.ok === false) Game.say(message, 'bad');
+        continue;
+      }
+      if (choice === 'inn' && (place.hamlet || place.bed)) {
+        const answer = Adventure.inn();
+        message = answer && answer.ok !== false ? 'A night passes at the inn.' : (answer && answer.why) || 'There is no bed available.';
+        Game.say(message, answer && answer.ok !== false ? 'good' : 'bad');
+        if (answer && answer.ok !== false) Game.save('auto');
+        continue;
+      }
+      if (choice === 'rumor' && (place.hamlet || place.bed)) {
+        const answer = siteRumor();
+        message = answer.text || answer.why || '';
+        if (answer.ok === false) Game.say(message, 'bad');
+        continue;
+      }
+      if (choice === 'save' && (place.hamlet || place.bed)) {
+        const answer = Game.save('auto'), text = answer && answer.ok === false ? answer.why : 'Journey saved.';
+        Game.say(text, answer && answer.ok === false ? 'bad' : 'good');
+        message = text;
+        continue;
+      }
+      if (choice === 'reveal' && place.reveal) {
+        const found = revealPlace(place);
+        if (found) {
+          setFlag(siteKey(letter));
+          message = 'The place is marked on the map.';
+          Game.say(message, 'good');
+          Game.save('auto');
+        } else message = 'No place by that name can be found.';
+        continue;
+      }
+      if (choice === 'road' && place.road) {
+        await travelDialog();
+        return;
+      }
+      if (choice === 'shop' && place.shop && typeof Town !== 'undefined' && Town && typeof Town.visit === 'function') {
+        await Town.visit(place.shop);
+        return;
+      }
+    }
+  }
+
   function describeResult(result) {
     if (result.text) return String(result.text);
     const type = result.type;
+    if (type === 'blocked') return 'The way is blocked.';
+    if (type === 'step' && overland()) return 'You step onto ' + terrainName(Wild.at(G.x, G.y)) + '.';
+    if (type === 'meet') return groupDescription(result.mons) + '.';
     if (type === 'service') {
       const mod = WORLD.modules[G.module] || {}, names = mod.names || {};
       const service = result.service || 'service', name = names[service] || service;
@@ -399,7 +932,10 @@ const Play = (() => {
 
   function dialogAsk(title, text, buttons, fallback = buttons[0][1]) {
     if (typeof Dialog === 'undefined' || !Dialog || typeof Dialog.ask !== 'function') return Promise.resolve(fallback);
-    return Dialog.ask(title, text, buttons);
+    return Promise.resolve(Dialog.ask(title, text, buttons)).then(choice => {
+      const match = buttons.find(entry => entry && entry[0] === choice);
+      return match ? match[1] : choice;
+    });
   }
 
   function monsterDef(id) {
@@ -560,7 +1096,7 @@ const Play = (() => {
 
   async function afterStep() {
     applyPoison();
-    const groups = Adventure.wander();
+    const groups = overland() ? null : Adventure.wander();
     if (!G || !Game.able().length) {
       if (G) await showDefeat();
       return;
@@ -764,9 +1300,9 @@ const Play = (() => {
 
   async function happen(result) {
     if (!result || !G) return;
-    if (result.type === 'wall') {
-      const lines = Game.lines, last = lines[lines.length - 1];
-      if (!(lastWasWall && last && last.text === WALL_LINE)) Game.say(WALL_LINE, 'bad');
+    if (result.type === 'wall' || result.type === 'blocked') {
+      const lines = Game.lines, last = lines[lines.length - 1], text = result.type === 'blocked' ? 'The way is blocked.' : WALL_LINE;
+      if (!(lastWasWall && last && last.text === text)) Game.say(text, 'bad');
       lastWasWall = true;
       return;
     }
@@ -781,26 +1317,22 @@ const Play = (() => {
     if (result.type === 'gate') {
       stopHold();
       api.busy = true;
-      const moduleId = G.module, from = World.map();
+      const from = World.map();
       try {
-        const choice = await Dialog.ask('Leave the gate?', 'Do you wish to leave ' +
-          (from && from.name ? from.name : G.map) + '?', [['Leave', 'leave'], ['Stay', 'stay']]);
-        if (choice === 'leave' || choice === 'yes' || choice === true) {
+        const choice = await dialogAsk('Leave the gate?', 'Do you wish to leave ' +
+          (from && from.name ? from.name : G.map) + '?', [['Leave', 'leave'], ['Stay', 'stay']], 'stay');
+        if (choice === 'leave' || choice === 'Leave' || choice === 'yes' || choice === true) {
           World.leave();
-          const destination = WORLD.maps[G.map];
-          if (destination && destination.overland) {
-            const mod = WORLD.modules[moduleId], hub = mod && WORLD.maps[mod.hub], start = hub && hub.start;
-            if (mod && hub && start) World.go(mod.hub, start.x, start.y, start.dir);
-            Game.say('The road is closed until step 18.', 'bad');
-          } else {
-            Game.say('You leave ' + (from && from.name ? from.name : G.map) + ' for ' +
-              (destination && destination.name ? destination.name : G.map) + '.');
-          }
+          const destination = World.map();
+          Game.say('You leave ' + (from && from.name ? from.name : G.map) + ' for ' +
+            (destination && destination.name ? destination.name : G.map) + '.', 'good');
+          Game.save('auto');
         } else Game.say('You stay by the gate.');
       } catch (error) {
         Game.say('The gate could not be opened.', 'bad');
       } finally {
         api.busy = false;
+        api.refresh();
       }
       return;
     }
@@ -811,7 +1343,10 @@ const Play = (() => {
         await showDefeat();
         return;
       }
-      if (result.type === 'service') await Town.visit(result.service);
+      if (result.type === 'site') await wildSite(result);
+      else if (result.type === 'road') await travelDialog();
+      else if (result.type === 'meet') await meeting(result);
+      else if (result.type === 'service') await Town.visit(result.service);
       else if (result.type === 'fight') await encounter(result);
       else if (result.type === 'chest') await openChest(result);
       else if (result.type === 'text') await readEvent(result);
@@ -891,6 +1426,7 @@ const Play = (() => {
   function camp() {
     stopHold();
     if (!G) return null;
+    if (overland()) return wildCamp();
     if (!Game.able().length) return defeatWithBusy();
     const before = Game.party().map(hero => ({ hero, hp: num(hero.hp) })), started = num(G.time);
     const poisonBefore = poisonSnapshot(), result = Adventure.camp();
@@ -949,7 +1485,7 @@ const Play = (() => {
       const row = String(m.grid[y] || '');
       for (let x = 0; x < row.length; x++) {
         if (!World.seen(x, y)) continue;
-        const letter = row[x];
+        const letter = m.overland && typeof Wild !== 'undefined' && Wild && typeof Wild.at === 'function' ? Wild.at(x, y) : row[x];
         if (/^[1-9]$/.test(letter)) {
           const service = m.locs && m.locs[letter], name = names[service] || service || 'service';
           labels.push(letter + ' — ' + name + ' (' + x + ', ' + y + ')');
@@ -1047,10 +1583,13 @@ const Play = (() => {
   function menu() {
     if (!G) return null;
     const content = make('div', '', { class: 'menu-dialog' });
-    content.append(make('p', 'W/S walk, A/D turn, Q/E sidestep. F search, R camp, M map, J journal.'));
-    const dialog = openDialog('Menu', content, [
-      ['Resume', null], ['Save', 'save'], ['Load', 'load'], ['Title', 'title']
-    ]);
+    const instructions = overland() ? 'WASD and arrows walk; Q/E/Z/C walk diagonally. Click the map to step. Enter visits.' :
+      'W/S walk, A/D turn, Q/E sidestep. F search, R camp, M map, J journal.';
+    content.append(make('p', instructions));
+    const buttons = [['Resume', null], ['Save', 'save'], ['Load', 'load']];
+    if (safeTown()) buttons.push(['Travel', 'travel']);
+    buttons.push(['Title', 'title']);
+    const dialog = openDialog('Menu', content, buttons);
     if (!dialog) return null;
     return dialog.then(choice => {
       if (choice === 'save') {
@@ -1058,6 +1597,7 @@ const Play = (() => {
         Game.say(answer && answer.ok === false ? answer.why : 'Journey saved.', answer && answer.ok === false ? 'bad' : 'good');
         api.refresh();
       } else if (choice === 'load') loadLatest();
+      else if (choice === 'travel') return travelDialog();
       else if (choice === 'title') {
         stopHold();
         Screens.title();
@@ -1076,13 +1616,17 @@ const Play = (() => {
     if (!Game.able().length) return defeatWithBusy();
     if (HOLD_KEYS.has(key) && held(key) && !fromRepeat) return null;
     if (!HOLD_KEYS.has(key)) stopHold();
+    if (overland()) {
+      if (own(WILD_KEYS, key)) return afterWildMove(WILD_KEYS[key][0], WILD_KEYS[key][1]);
+      if (key === 'enter') return visitHere();
+    }
     if (own(MOVE_KEYS, key)) return afterMove(MOVE_KEYS[key]);
     if (own(TURN_KEYS, key)) {
       World.turn(TURN_KEYS[key]);
       api.refresh();
       return true;
     }
-    if (key === 'f') return search();
+    if (key === 'f') return overland() ? null : search();
     if (key === 'r') return camp();
     if (key === 'm') return showMap();
     if (key === 'j') return journal();
