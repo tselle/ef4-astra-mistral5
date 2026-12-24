@@ -309,8 +309,10 @@ const Screens = (() => {
 
   function adventureCard(id, mod, selected) {
     const levels = Array.isArray(mod.levels) ? mod.levels.join('–') : mod.lvl;
+    const levelLabel = Array.isArray(mod.levels) && mod.levels.length === 2 && mod.levels[0] === mod.levels[1] ?
+      'Level ' + mod.levels[0] : 'Levels ' + (levels === undefined ? '—' : levels);
     const details = [
-      'Levels ' + (levels === undefined ? '—' : levels),
+      levelLabel,
       'Difficulty ' + (mod.diff === undefined ? '—' : mod.diff),
       mod.size || '',
       mod.length || ''
