@@ -74,11 +74,19 @@ const Screens = (() => {
       type: 'button',
       'data-act': action,
       'data-hero': hero.id,
-      'data-id': hero.id,
-      class: 'hero-action'
+      'data-id': hero.id
     });
     button.disabled = !!disabled;
-    card.append(button);
+    const actions = make('div', '', { class: 'hero-action' });
+    actions.append(button);
+    actions.append(make('button', 'Export', {
+      type: 'button',
+      'data-act': 'export-hero',
+      'data-hero': hero.id,
+      'data-id': hero.id,
+      class: 'hero-export'
+    }));
+    card.append(actions);
     return card;
   }
 
@@ -107,6 +115,21 @@ const Screens = (() => {
     }
     if (loadButton) loadButton.disabled = !hasSaves;
     api.show('title');
+  }
+
+  function chooserButtons(screen) {
+    let importButton = screen.querySelector('[data-act="import"]');
+    if (!importButton) {
+      importButton = make('button', 'Import', { type: 'button', 'data-act': 'import' });
+      screen.insertBefore(importButton, screen.querySelector('[data-act="back"]'));
+    }
+    let exportButton = screen.querySelector('[data-act="export"]');
+    if (!exportButton) {
+      exportButton = make('button', 'Export', { type: 'button', 'data-act': 'export', 'data-kind': 'campaign' });
+      screen.insertBefore(exportButton, screen.querySelector('[data-act="back"]'));
+    }
+    exportButton.dataset.id = api.campaign || '';
+    exportButton.disabled = !api.campaign;
   }
 
   function chooser() {
@@ -156,6 +179,7 @@ const Screens = (() => {
         cards.append(card);
       }
     }
+    chooserButtons(screen);
     const assemble = document.querySelector('#chooser [data-act="assemble"]');
     if (assemble) assemble.disabled = !api.module;
     api.show('chooser');
