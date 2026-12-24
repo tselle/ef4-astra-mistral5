@@ -16,6 +16,24 @@ From the south-gate start, still facing north, use this route to Elder Maddoc:
 
 The last **W** walks into door `4`, **Elder’s Longhouse**. Take Elder Maddoc’s commission, **The King Under the Beer**; the brewery stairs at the north end of Thornwick lead down to the cellars.
 
+## Generated adventures and choosing by level
+
+The original **The Emberwild Saga** contains **four adventures**, from Thornwick to Ravenmoor. In addition, **five generated bands of ten adventures** are built in and appear as campaign tabs under **New Game**:
+
+| Band | Campaign | Recommended party levels |
+| --- | --- | --- |
+| 1 | The Barley and the Barrow | 1–4 |
+| 2 | The Frozen Menagerie | 5–8 |
+| 3 | The Underdark Requiem | 9–12 |
+| 4 | The Winter Wizard’s Road | 13–16 |
+| 5 | The Last Dragon’s Ember | 17–20 |
+
+Choose the band that fits your company’s level, then choose an adventure card whose **Levels** label also fits. The cards show their exact range, difficulty, size, and expected length; **Small** adventures are the shortest and **Huge** adventures are the longest. Assemble the Company as usual. Heroes below an adventure’s starting level are trained up to it, not lowered.
+
+Generation uses fixed seeds, so reloading the page recreates the same bands, adventure order, IDs, maps, monsters, quests, and text rather than rolling new content. Saved journeys and imported campaign packs are not erased by a reload; use **Continue** or **Load** to return to a saved journey, following the browser-storage rules below.
+
+To export a **whole band**, open **Library**, find that band’s campaign card, and choose **Export**. You can also select the band’s tab in **New Game** and use **Export** there; this exports all ten adventures, not just the selected card. Choose **Download** or **Copy text** to save the `.campaign.json` file, then use **Library → Import → Choose file** or **Import text** on another device.
+
 ## Keys and touch
 
 ### Towns and dungeons
@@ -76,9 +94,10 @@ From the project folder, run:
 ```sh
 node spec/kit/step-check.js
 node spec/kit/play-check.js .
+node spec/kit/content-check.js 5
 ```
 
-The first command checks game logic without a browser. The second needs **Node 22 or later** and Chrome, Chromium, or Edge (set `CHROME` to select a browser), opens `index.html` from disk, and writes screenshots to `check-shots/`.
+The first command checks game logic without a browser. The second needs **Node 22 or later** and Chrome, Chromium, or Edge (set `CHROME` to select a browser), opens `index.html` from disk, and writes screenshots to `check-shots/`. The third checks all five generated bands (50 adventures), including repeatable generation and their campaign data, without a browser.
 
 ## License
 
