@@ -1602,25 +1602,149 @@ const Play = (() => {
     api.refresh();
   }
 
-  function menu() {
+  function bestiaryFigure(canvas, id, definition) {
+    if (!canvas || typeof View === 'undefined' || !View || typeof View.figure !== 'function') return;
+    try {
+      const pen = canvas.getContext && canvas.getContext('2d');
+      if (!pen) return;
+      const fig = Object.assign({ shape: 'humanoid', tall: 6, colors: { main: '#8a6a52', second: '#4a3a32' } },
+        definition && definition.fig ? definition.fig : {}, { monster: id });
+      const tall = Math.max(48, Math.min(96, num(fig.tall, 6) * 18));
+      View.figure(pen, fig, canvas.width / 2, canvas.height - 10, tall);
+    } catch (error) {
+      /* The name and statistics remain readable without a figure. */
+    }
+  }
+
+  function bestiaryContent() {
+    const content = make('div', '', { class: 'bestiary-dialog' });
+    const records = G.bestiary && typeof G.bestiary === 'object' ? G.bestiary : {};
+    const ids = Object.keys(records);
+    if (!ids.length) {
+      content.append(make('p', 'No monsters have been met yet.', { class: 'quiet' }));
+      return content;
+    }
+    for (const id of ids) {
+      const state = records[id] && typeof records[id] === 'object' ? records[id] : { seen: num(records[id]) };
+      const seen = num(state.seen) > 0, fought = num(state.fought) > 0 || num(state.slain) > 0;
+      const definition = own(WORLD.monsters, id) ? WORLD.monsters[id] : null;
+      const card = make('article', '', { class: 'bestiary-entry', 'data-monster': id });
+      card.append(make('h3', seen && definition ? definition.name || id : 'Unseen monster'));
+      if (seen && definition) {
+        const canvas = make('canvas', '', {
+          width: '120', height: '140', class: 'bestiary-figure', role: 'img', 'aria-label': (definition.name || id) + ' figure'
+        });
+        bestiaryFigure(canvas, id, definition);
+        card.append(canvas);
+        if (definition.lore) card.append(make('p', definition.lore, { class: 'bestiary-lore' }));
+      } else card.append(make('p', 'Not yet seen.', { class: 'quiet' }));
+      if (fought && definition) {
+        const stats = [
+          'HD ' + definition.hd, 'HP ' + definition.hp, 'AC ' + definition.ac, 'THAC0 ' + definition.thac0,
+          'Attacks ' + (Array.isArray(definition.atk) ? definition.atk.join(', ') : '—'),
+          'Move ' + definition.mv, 'Morale ' + definition.ml, 'XP ' + definition.xp
+        ];
+        if (definition.gold !== undefined) stats.push('Gold ' + definition.gold);
+        card.append(make('p', stats.join(' · '), { class: 'bestiary-numbers' }));
+        card.append(make('p', 'Fought ' + num(state.fought) + ' · Slain ' + num(state.slain), { class: 'quiet' }));
+      }
+      content.append(card);
+    }
+    return content;
+  }
+
+  function bestiary() {
     if (!G) return null;
+    return openDialog('Bestiary', bestiaryContent(), [['Close', null]]);
+  }
+
+  function exportCompany() {
+    if (!G) return Dialog.tell('Export', 'There is no company to export.');
+    const ids = Game.party().map(hero => hero.id);
+    if (!ids.length) return Dialog.tell('Export', 'There are no marching heroes to export.');
+    if (typeof Library === 'undefined' || !Library || typeof Library.offer !== 'function') {
+      return Dialog.tell('Export', 'The company export is not available.');
+    }
+    return Library.offer(Exchange.heroesOut(G, ids), 'Company');
+  }
+
+  function exportCampaign() {
+    if (!G) return Dialog.tell('Export', 'There is no campaign to export.');
+    const campaign = typeof Exchange.campaignOf === 'function' ? Exchange.campaignOf(G.module) : null;
+    const file = campaign ? Exchange.campaignOut(campaign.id) : null;
+    if (!file) return Dialog.tell('Export', 'That campaign is not available.');
+    if (typeof Library === 'undefined' || !Library || typeof Library.offer !== 'function') {
+      return Dialog.tell('Export', 'The campaign export is not available.');
+    }
+    return Library.offer(file, campaign.title || campaign.id);
+  }
+
+  function exportJourney() {
+    if (!G) return Dialog.tell('Export', 'There is no journey to export.');
+    if (typeof Library === 'undefined' || !Library || typeof Library.offer !== 'function') {
+      return Dialog.tell('Export', 'The journey export is not available.');
+    }
+    const map = own(WORLD.maps, G.map) ? WORLD.maps[G.map] : null;
+    return Library.offer(Exchange.saveOut(G), (map && map.name) || G.module || 'Journey');
+  }
+
+  function exportMenu() {
+    if (!G || dialogOpen()) return null;
+    const content = make('div', '', { class: 'menu-dialog' });
+    content.append(make('p', 'Choose what to write to a file.'));
+    const dialog = openDialog('Export', content, [
+      ['Company', 'company'], ['Campaign', 'campaign'], ['Journey', 'journey'], ['Back', null]
+    ]);
+    if (!dialog) return null;
+    return dialog.then(choice => {
+      if (choice === 'company') return exportCompany();
+      if (choice === 'campaign') return exportCampaign();
+      if (choice === 'journey') return exportJourney();
+      return null;
+    }).catch(error => {
+      Game.say('The export could not be completed.', 'bad');
+      api.refresh();
+      return null;
+    });
+  }
+
+  function howToPlay() {
+    const keys = [
+      'W or ↑ forward; S or ↓ back;',
+      'A and D or ← and → turn; Q and E sidestep;',
+      'F search; R camp; M map; J journal; Escape menu.'
+    ];
+    return Dialog.tell('How to Play', keys.join(' '));
+  }
+
+  function menu() {
+    if (!G || dialogOpen()) return null;
     const content = make('div', '', { class: 'menu-dialog' });
     const instructions = overland() ? 'WASD and arrows walk; Q/E/Z/C walk diagonally. Click the map to step. Enter visits.' :
       'W/S walk, A/D turn, Q/E sidestep. F search, R camp, M map, J journal.';
     content.append(make('p', instructions));
-    const buttons = [['Resume', null], ['Save', 'save'], ['Load', 'load']];
+    const buttons = [
+      ['Map', 'map'], ['Journal', 'journal'], ['Bestiary', 'bestiary'],
+      ['Save', 'save'], ['Load', 'load'], ['Export', 'export']
+    ];
     if (safeTown()) buttons.push(['Travel', 'travel']);
-    buttons.push(['Title', 'title']);
+    buttons.push(['How to Play', 'help'], ['Quit to Title', 'title'], ['Back', null]);
     const dialog = openDialog('Menu', content, buttons);
     if (!dialog) return null;
     return dialog.then(choice => {
-      if (choice === 'save') {
-        const answer = Game.save('auto');
-        Game.say(answer && answer.ok === false ? answer.why : 'Journey saved.', answer && answer.ok === false ? 'bad' : 'good');
-        api.refresh();
-      } else if (choice === 'load') loadLatest();
-      else if (choice === 'travel') return travelDialog();
-      else if (choice === 'title') {
+      if (choice === 'map') return showMap();
+      if (choice === 'journal') return journal();
+      if (choice === 'bestiary') return bestiary();
+      if (choice === 'save' || choice === 'load') {
+        if (battleActive()) return Dialog.tell('Saves', 'Saving and loading are unavailable during a battle.');
+        if (typeof Screens !== 'undefined' && Screens && typeof Screens.saves === 'function') return Screens.saves(choice);
+        return Dialog.tell('Saves', 'The save dialog is not available.');
+      }
+      if (choice === 'export') return exportMenu();
+      if (choice === 'travel') return safeTown() ? travelDialog() :
+        Dialog.tell('Travel', 'Travel is only available in a safe town.');
+      if (choice === 'help') return howToPlay();
+      if (choice === 'title') {
         stopHold();
         Screens.title();
       }
@@ -1702,6 +1826,64 @@ const Play = (() => {
     Adventure.inn = innWithPoison;
   }
 
+  /* Town owns its dialog; add the creator without changing the town module. */
+  let innVisit = null, innObserver = null;
+
+  function addInnCreateButton() {
+    const dialog = document.getElementById('dialog');
+    if (!dialog || dialog.hidden) return;
+    const actions = dialog.querySelector('.town-actions');
+    if (!actions || actions.querySelector('[data-town-action="new-hero"]')) return;
+    const button = make('button', 'New Hero', {
+      type: 'button', 'data-town-action': 'new-hero', 'data-act': 'new-hero'
+    });
+    button.addEventListener('click', async () => {
+      if (button.disabled || !innVisit) return;
+      button.disabled = true;
+      const waiting = innVisit;
+      const leave = dialog.querySelector('[data-town-action="leave"]');
+      if (leave) leave.click();
+      try {
+        await waiting;
+        innVisit = null;
+        if (typeof Create !== 'undefined' && Create && typeof Create.open === 'function' && !battleActive()) {
+          await Create.open();
+        }
+        if (G && !battleActive()) innVisit = Town.visit('inn');
+      } catch (error) {
+        if (!dialogOpen()) await Dialog.tell('New Hero', 'The hero creator could not be opened.');
+      }
+    });
+    actions.append(button);
+  }
+
+  function watchInn(service, promise) {
+    if (innObserver) innObserver.disconnect();
+    innVisit = promise;
+    if (service !== 'inn' || typeof MutationObserver === 'undefined') {
+      if (service === 'inn') addInnCreateButton();
+      return;
+    }
+    const dialog = document.getElementById('dialog');
+    if (!dialog) return;
+    innObserver = new MutationObserver(() => {
+      if (!dialog.hidden) addInnCreateButton();
+    });
+    innObserver.observe(dialog, { childList: true, subtree: true });
+    addInnCreateButton();
+  }
+
+  if (typeof Town !== 'undefined' && Town && typeof Town.visit === 'function' && !Town.visit.createHero) {
+    const originalTownVisit = Town.visit;
+    const townWithCreate = function(service) {
+      const promise = originalTownVisit.apply(this, arguments);
+      watchInn(service, promise);
+      return promise;
+    };
+    townWithCreate.createHero = true;
+    Town.visit = townWithCreate;
+  }
+
   /* BattleView captures keys on document; number keys still open a read-only sheet. */
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', event => {
@@ -1720,7 +1902,9 @@ const Play = (() => {
 
   Object.assign(api, {
     start, refresh, key, happen, fight, hold, release, releaseAll: stopHold, held,
-    map: showMap, journal, menu, search, camp, drawMap
+    map: showMap, journal, menu, bestiary, howToPlay, help: howToPlay,
+    exportCompany, exportCampaign, exportJourney, exportMenu,
+    search, camp, drawMap
   });
   return api;
 })();

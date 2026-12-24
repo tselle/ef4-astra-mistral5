@@ -2,6 +2,11 @@
 
 const Screens = (() => {
   const byId = id => document.getElementById(id);
+  const num = (value, fallback = 0) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const own = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
   const campaignById = id => {
     const campaigns = Array.isArray(WORLD.campaigns) ? WORLD.campaigns : [];
     return campaigns.find(campaign => campaign.id === id);
@@ -11,6 +16,275 @@ const Screens = (() => {
     const available = slots.filter(entry => entry.meta);
     available.sort((a, b) => Number(b.meta.ts || 0) - Number(a.meta.ts || 0));
     return available[0] || null;
+  }
+
+  function battleInProgress() {
+    if (typeof Battle !== 'undefined' && Battle && Battle.b && !Battle.b.result) return true;
+    return typeof BattleView !== 'undefined' && BattleView && !!BattleView.active;
+  }
+
+  function storedSlot(slot) {
+    try {
+      return localStorage.getItem('emberfall.save.' + slot) !== null;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function companyOf(data) {
+    if (!data) return [];
+    const roster = Array.isArray(data.roster) ? data.roster : [];
+    const party = Array.isArray(data.party) ? data.party : [];
+    const ids = party.length ? party : roster.map(hero => hero && hero.id).filter(Boolean);
+    return ids.map(id => roster.find(hero => hero && hero.id === id)).filter(Boolean);
+  }
+
+  function slotDetails(entry) {
+    const data = Game.read(entry.slot), meta = (data && data.meta) || entry.meta || {};
+    const company = companyOf(data), levels = company.map(hero => num(hero.lvl, 1));
+    const average = levels.length ? levels.reduce((sum, level) => sum + level, 0) / levels.length : 0;
+    const level = meta.lvl !== undefined ? num(meta.lvl, average) : average;
+    const map = data && own(WORLD.maps, data.map) ? WORLD.maps[data.map] : null;
+    const time = data ? num(data.time, 480) : 480;
+    return {
+      data,
+      present: !!data || !!entry.meta || storedSlot(entry.slot),
+      leader: meta.leader || (company[0] && company[0].name) || 'Nobody',
+      place: meta.where || (map && map.name) || (data && data.map) || 'Unknown place',
+      when: meta.when || (data ? Game.clock(time) : '—'),
+      date: meta.saved || (meta.ts ? new Date(num(meta.ts)).toLocaleString() : '—'),
+      level: levels.length || meta.lvl !== undefined ? 'Level ' + level.toFixed(1) : 'Level —'
+    };
+  }
+
+  function closeSaves(session, value = null) {
+    if (!session || session.closed) return;
+    session.closed = true;
+    if (session === api.activeSaves) api.activeSaves = null;
+    const dialog = byId('dialog');
+    if (dialog) {
+      dialog.classList.remove('saves-open');
+      dialog.removeAttribute('role');
+      dialog.removeAttribute('aria-label');
+      dialog.replaceChildren();
+      dialog.hidden = true;
+    }
+    if (typeof Dialog !== 'undefined' && Dialog) Dialog.open = false;
+    session.resolve(value);
+  }
+
+  function saveAction(session, handler) {
+    if (!session || session.closed || session.busy) return;
+    session.busy = true;
+    Promise.resolve().then(handler).catch(error => {
+      session.message = error && error.message ? error.message : 'That save action could not be completed.';
+      session.messageKind = 'bad';
+    }).finally(() => {
+      session.busy = false;
+      if (!session.closed) renderSaves(session);
+    });
+  }
+
+  function saveButton(label, action, slot, disabled, why) {
+    const act = action === 'save' ? 'save-slot' : action === 'load' ? 'load-slot' : action === 'export' ? 'export-slot' : 'recover-heroes';
+    const button = make('button', label, {
+      type: 'button', 'data-act': act, 'data-save-action': action, 'data-slot': slot
+    });
+    button.disabled = !!disabled;
+    if (disabled && why) button.title = why;
+    return button;
+  }
+
+  function renderSaves(session) {
+    if (!session || session.closed) return;
+    const dialog = byId('dialog');
+    if (!dialog) return closeSaves(session, null);
+    dialog.classList.add('saves-open');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-label', session.mode === 'save' ? 'Save journey' : 'Load journey');
+    dialog.replaceChildren();
+    dialog.append(make('h2', session.mode === 'save' ? 'Save Journey' : 'Load Journey'));
+    const content = make('div', '', { class: 'saves-dialog' });
+    content.append(make('p', session.mode === 'save' ?
+      'Choose a numbered slot. The automatic slot is written by the game.' :
+      'Choose a journey to load, export, or recover its heroes.', { class: 'quiet' }));
+    if (session.message) content.append(make('p', session.message, { class: 'save-message ' + (session.messageKind || '') }));
+    const list = make('div', '', { class: 'save-slots' });
+    for (const entry of Game.slots()) {
+      const details = slotDetails(entry), slot = entry.slot;
+      const card = make('article', '', { class: 'save-slot', 'data-slot': slot });
+      card.append(make('h3', slot === 'auto' ? 'Automatic' : 'Slot ' + slot));
+      if (!details.present) card.append(make('p', 'Empty or damaged.', { class: 'quiet' }));
+      else {
+        card.append(make('p', 'Leader: ' + details.leader, { class: 'save-leader' }));
+        card.append(make('p', 'Place: ' + details.place));
+        card.append(make('p', details.when + ' · ' + details.date, { class: 'save-date quiet' }));
+        card.append(make('p', details.level, { class: 'save-level' }));
+      }
+      const actions = make('div', '', { class: 'dialog-actions save-slot-actions' });
+      if (slot !== 'auto') {
+        const why = !G ? 'There is no journey to save.' : battleInProgress() ? 'Saving is unavailable during a battle.' : '';
+        const button = saveButton('Save', 'save', slot, !!why, why);
+        button.addEventListener('click', () => saveAction(session, () => saveSlot(session, slot)));
+        actions.append(button);
+      }
+      const loadWhy = battleInProgress() ? 'Loading is unavailable during a battle.' : '';
+      const load = saveButton('Load', 'load', slot, !!loadWhy, loadWhy);
+      load.addEventListener('click', () => saveAction(session, () => loadSlot(session, slot)));
+      actions.append(load);
+      const exportButton = saveButton('Export', 'export', slot, !details.data || battleInProgress(),
+        !details.data ? 'This slot has no readable journey.' : 'Export is unavailable during a battle.');
+      exportButton.addEventListener('click', () => saveAction(session, () => exportSlot(session, slot)));
+      actions.append(exportButton);
+      if (session.refused === slot && details.data) {
+        const recover = saveButton('Bring heroes', 'recover', slot, false);
+        recover.addEventListener('click', () => saveAction(session, () => recoverHeroes(session, slot)));
+        actions.append(recover);
+      }
+      card.append(actions);
+      list.append(card);
+    }
+    content.append(list);
+    const back = make('button', 'Back', { type: 'button', 'data-act': 'ok', 'data-save-action': 'back' });
+    back.addEventListener('click', () => closeSaves(session, null));
+    const actions = make('div', '', { class: 'dialog-actions saves-actions' }, [back]);
+    dialog.append(content, actions);
+    dialog.hidden = false;
+    Dialog.open = true;
+  }
+
+  async function saveSlot(session, slot) {
+    if (battleInProgress()) {
+      session.message = 'Saving is unavailable during a battle.';
+      session.messageKind = 'bad';
+      return;
+    }
+    if (!G) {
+      session.message = 'There is no journey to save.';
+      session.messageKind = 'bad';
+      return;
+    }
+    const old = Game.read(slot) || Game.slots().find(entry => entry.slot === slot && entry.meta);
+    if (old || storedSlot(slot)) {
+      const choice = await Dialog.ask('Overwrite Save', 'Slot ' + slot + ' already contains a journey. Overwrite it?', [
+        ['Overwrite', 'overwrite'], ['Cancel', null]
+      ]);
+      if (choice !== 'overwrite') return;
+    }
+    const answer = Game.save(slot) || { ok: false, why: 'The journey could not be saved.' };
+    session.message = answer.ok === false ? answer.why : 'Journey saved in slot ' + slot + '.';
+    session.messageKind = answer.ok === false ? 'bad' : 'good';
+    session.refused = null;
+  }
+
+  function refuseLoad(session, slot, why, data) {
+    session.refused = slot;
+    session.message = why || 'That journey could not be loaded.';
+    session.messageKind = 'bad';
+    if (!data) session.message += ' The slot is empty or damaged.';
+  }
+
+  async function loadSlot(session, slot) {
+    if (battleInProgress()) {
+      refuseLoad(session, slot, 'Loading is unavailable during a battle.', null);
+      return;
+    }
+    const data = Game.read(slot), oldGame = G;
+    let answer;
+    try {
+      answer = Game.load(slot);
+    } catch (error) {
+      answer = { ok: false, why: error && error.message ? error.message : 'That journey could not be loaded.' };
+    }
+    if (!answer || answer.ok === false) {
+      G = oldGame;
+      refuseLoad(session, slot, answer && answer.why, data);
+      return;
+    }
+    if (!G && data) G = data;
+    try {
+      if (typeof Exchange !== 'undefined' && Exchange && typeof Exchange.saveOut === 'function' &&
+        typeof Exchange.saveIn === 'function') {
+        const checked = Exchange.saveIn(Exchange.saveOut(G));
+        if (!checked.ok) {
+          G = oldGame;
+          refuseLoad(session, slot, (checked.errors || [])[0] || 'That journey could not be loaded.', data);
+          return;
+        }
+        G = checked.game;
+      }
+    } catch (error) {
+      G = oldGame;
+      refuseLoad(session, slot, error && error.message ? error.message : 'That journey could not be loaded.', data);
+      return;
+    }
+    closeSaves(session, { ok: true, slot });
+    if (typeof Play !== 'undefined' && Play && typeof Play.start === 'function') Play.start(false);
+    else {
+      api.show('game');
+      if (typeof Play !== 'undefined' && Play && typeof Play.refresh === 'function') Play.refresh();
+    }
+  }
+
+  async function exportSlot(session, slot) {
+    if (battleInProgress()) {
+      session.message = 'Export is unavailable during a battle.';
+      session.messageKind = 'bad';
+      return;
+    }
+    const data = Game.read(slot);
+    if (!data) {
+      session.message = 'That save slot is empty or damaged.';
+      session.messageKind = 'bad';
+      return;
+    }
+    const file = Exchange.saveOut(data), details = slotDetails({ slot, meta: data.meta });
+    if (typeof Library !== 'undefined' && Library && typeof Library.offer === 'function') {
+      await Library.offer(file, details.place || data.module || 'journey');
+    } else await Dialog.tell('Export', JSON.stringify(file, null, 2));
+  }
+
+  async function recoverHeroes(session, slot) {
+    const data = Game.read(slot);
+    if (!data) {
+      session.message = 'There are no readable heroes in that slot.';
+      session.messageKind = 'bad';
+      return;
+    }
+    try {
+      Exchange.restoreDefs(data);
+      const roster = Array.isArray(data.roster) ? data.roster : [];
+      let ids = companyOf(data).map(hero => hero && hero.id).filter(Boolean);
+      if (!ids.length) ids = roster.map(hero => hero && hero.id).filter(Boolean);
+      const file = Exchange.heroesOut(data, ids);
+      if (!file.heroes.length) throw new Error('That journey has no heroes to bring.');
+      api.heroes = file;
+      const campaign = Exchange.campaignOf(data.module);
+      if (campaign) api.campaign = campaign.id;
+      if (own(WORLD.modules, data.module)) api.module = data.module;
+      closeSaves(session, { ok: true, heroes: true });
+      api.chooser();
+    } catch (error) {
+      session.message = error && error.message ? error.message : 'Those heroes could not be brought into a new game.';
+      session.messageKind = 'bad';
+    }
+  }
+
+  function saves(mode) {
+    if (battleInProgress()) {
+      return Promise.resolve(Dialog.tell('Saves', 'Saving and loading are unavailable during a battle.')).then(() => null);
+    }
+    if (mode === 'save' && !G) return Promise.resolve(Dialog.tell('Save', 'There is no journey to save.')).then(() => null);
+    if (typeof Dialog === 'undefined' || !Dialog || Dialog.open || api.activeSaves) return Promise.resolve(null);
+    let resolve;
+    const promise = new Promise(done => {
+      resolve = done;
+    });
+    const session = { mode: mode === 'save' ? 'save' : 'load', resolve, closed: false, busy: false,
+      message: '', messageKind: '', refused: null };
+    api.activeSaves = session;
+    renderSaves(session);
+    return promise;
   }
 
   function ensureHeading(screen, text) {
@@ -113,6 +387,7 @@ const Screens = (() => {
     const slots = Game.slots();
     const latest = newestSave(slots);
     const hasSaves = slots.some(entry => entry.meta);
+    const hasStored = slots.some(entry => entry.meta || storedSlot(entry.slot));
     const continueButton = document.querySelector('#title [data-act="continue"]');
     const loadButton = document.querySelector('#title [data-act="load"]');
     if (continueButton) {
@@ -125,7 +400,7 @@ const Screens = (() => {
         continueButton.textContent = 'Continue';
       }
     }
-    if (loadButton) loadButton.disabled = !hasSaves;
+    if (loadButton) loadButton.disabled = !hasStored;
     api.show('title');
   }
 
@@ -217,6 +492,13 @@ const Screens = (() => {
     party.forEach((hero, index) => {
       company.append(heroCard(hero, 'remove', false, index + 1));
     });
+    let newHero = screen.querySelector('[data-act="new-hero"]');
+    if (!newHero) {
+      newHero = make('button', 'New Hero', { type: 'button', 'data-act': 'new-hero' });
+      const beginButton = screen.querySelector('[data-act="begin"]');
+      screen.insertBefore(newHero, beginButton || null);
+    }
+    newHero.disabled = !G || roster.length >= 60;
     const begin = document.querySelector('#assembly [data-act="begin"]');
     if (begin) begin.disabled = party.length === 0;
     api.show('assembly');
@@ -227,10 +509,12 @@ const Screens = (() => {
     campaign: 'emberwild-saga',
     module: 'thornwick',
     heroes: null,
+    activeSaves: null,
     show,
     title,
     chooser,
-    assembly
+    assembly,
+    saves
   };
   return api;
 })();

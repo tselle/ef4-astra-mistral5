@@ -8,17 +8,21 @@ if (typeof Library === 'undefined') {
   document.head.append(loader);
 }
 
+/* The host adds this tag; the fallback keeps a direct file:// checkout usable. */
+if (typeof Create === 'undefined') {
+  const createLoader = document.createElement('script');
+  createLoader.src = 'js/create.js';
+  createLoader.async = false;
+  document.head.append(createLoader);
+}
+
 Exchange.install(SAGA_FILE, true);
 const brokenPacks = Exchange.loadLibrary();
 const ACTIONS = {};
 
 ACTIONS.help = () => {
-  const keys = [
-    'W or ↑ forward; S or ↓ back;',
-    'A and D or ← and → turn; Q and E sidestep;',
-    'F search; R camp; M map; J journal; Escape menu.'
-  ];
-  Dialog.tell('How to Play', keys.join(' '));
+  if (typeof Play !== 'undefined' && Play && typeof Play.howToPlay === 'function') return Play.howToPlay();
+  Dialog.tell('How to Play', 'W/S walk, A/D turn, Q/E sidestep. F search, R camp, M map, J journal, Escape menu.');
 };
 
 ACTIONS.library = () => Library.open();
@@ -37,6 +41,10 @@ ACTIONS.export = button => {
 };
 ACTIONS['export-campaign'] = ACTIONS.export;
 
+ACTIONS['export-company'] = () => Play.exportCompany();
+ACTIONS['export-journey'] = () => Play.exportJourney();
+ACTIONS['export-current-campaign'] = () => Play.exportCampaign();
+
 ACTIONS['export-hero'] = button => {
   const id = button.dataset.hero || button.dataset.id;
   const hero = Game.hero(id);
@@ -52,13 +60,29 @@ ACTIONS['remove-campaign'] = button => Library.removeCampaign(button.dataset.id)
 ACTIONS['remove-broken'] = button => Library.removeBroken(button.dataset.id);
 
 ACTIONS['new-game'] = () => Screens.chooser();
+ACTIONS.load = () => Screens.saves('load');
+ACTIONS.save = () => Screens.saves('save');
+ACTIONS['quit-title'] = () => Screens.title();
+
+ACTIONS['new-hero'] = () => {
+  if (Dialog.open) return;
+  if (typeof Create !== 'undefined' && Create && typeof Create.open === 'function') {
+    Create.open();
+    return;
+  }
+  Dialog.tell('New Hero', 'The hero creator is still loading.');
+};
 
 ACTIONS.assemble = () => {
-  Game.create(Screens.module);
-  if (Screens.heroes) {
-    const pending = typeof Screens.heroes === 'string' ? Screens.heroes : JSON.stringify(Screens.heroes);
-    Library.put(pending, { conflict: 'copy' });
-    Screens.heroes = null;
+  const pending = Screens.heroes;
+  Game.create(Screens.module, pending ? [] : undefined);
+  if (pending) {
+    const text = typeof pending === 'string' ? pending : JSON.stringify(pending);
+    const result = Library.put(text, { conflict: 'copy' });
+    if (result && result.ok === false) {
+      Screens.heroes = pending;
+      Dialog.tell('Import Heroes', (result.errors || []).join('\n') || 'Those heroes could not be imported.');
+    } else Screens.heroes = null;
   }
   Screens.assembly();
 };
