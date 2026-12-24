@@ -605,3 +605,271 @@ canvas { max-width: 100%; }
   #cmdbar button { min-height: 40px; padding: 3px 4px; font-size: .66rem; }
   #log { padding: 5px; font-size: .66rem; }
 }
+
+/* Dialogs use the same ink and panel palette as the rest of the book. */
+#dialog {
+  max-width: 720px;
+}
+#dialog h3,
+#dialog h4 {
+  margin: 0 0 8px;
+  color: var(--gold);
+  line-height: 1.2;
+}
+#dialog h4 { font-size: 1rem; }
+#dialog textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 110px;
+  max-height: 45vh;
+  max-height: 45dvh;
+  margin: 8px 0 12px;
+  padding: 10px;
+  resize: vertical;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: var(--panel-light);
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  scrollbar-color: #756749 var(--panel);
+}
+#dialog textarea::placeholder { color: var(--quiet); }
+#dialog textarea:focus {
+  border-color: var(--gold);
+  outline: 2px solid #e3b54a55;
+  outline-offset: 1px;
+}
+#dialog textarea[readonly] { background: var(--panel); }
+#dialog .dialog-actions {
+  align-items: center;
+  margin-top: 8px;
+}
+#dialog .dialog-actions button,
+#dialog .town-content button {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #303541, #1d212b);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px #0d0e13;
+  font-size: .9rem;
+}
+#dialog .dialog-actions button:hover:not(:disabled),
+#dialog .town-content button:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#dialog button[data-act="ok"] {
+  border: 1px solid #e09a72;
+  background: linear-gradient(180deg, #d65a32, #b94326);
+  color: #fff4e4;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 #ffffff26, 0 3px 10px #00000055;
+}
+#dialog button[data-act="ok"]:hover:not(:disabled) {
+  border-color: #f4d58a;
+  color: #fff4e4;
+}
+#dialog button:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+.town-purse {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #51483a;
+}
+.town-purse strong { color: var(--gold); }
+.town-message {
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  background: var(--panel-light);
+  white-space: pre-wrap;
+}
+.town-content { min-width: 0; }
+.town-section {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 10px;
+  border: 1px solid #51483a;
+  border-radius: 4px;
+  background: #171922;
+}
+.town-heading { font-size: 1rem; }
+.town-section > p { margin-bottom: 8px; }
+.town-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+.town-row:last-child { border-bottom: 0; }
+.town-item-name { flex: 1 1 180px; min-width: 0; }
+.town-price { color: var(--gold); white-space: nowrap; }
+.town-description { flex: 1 1 100%; font-size: .84rem; }
+.town-reason {
+  flex: 1 1 100%;
+  color: var(--bad);
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+.town-hero-choice.town-selected {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: linear-gradient(180deg, #3b3428, #24221d);
+}
+.town-quest { margin-bottom: 10px; }
+.town-quest:last-child { margin-bottom: 0; }
+.town-quest p { margin-bottom: 7px; }
+.town-goal { color: var(--text); }
+.town-reward { color: var(--gold); }
+.town-rumor { color: var(--magic); }
+.town-actions .town-reason { flex-basis: 100%; }
+
+/* The library is a scrollable shelf, not a pair of viewport-wide red buttons. */
+#library {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 1440px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0 auto;
+  padding: clamp(18px, 3vw, 42px);
+  gap: 18px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(0deg, #ffffff03 0 1px, transparent 1px 4px),
+    radial-gradient(circle at 15% 0%, #30303a 0, transparent 42%),
+    linear-gradient(135deg, #171922, #1f222d 52%, #14161e);
+  box-shadow:
+    inset 0 0 0 1px #5a503d,
+    inset 0 0 0 4px #11131a,
+    inset 0 0 0 5px #332f29;
+}
+#library > .screen-heading {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--gold);
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: .035em;
+  text-shadow: 0 2px 0 #000, 0 0 20px #e3b54a20;
+}
+#packs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #756749 #171922;
+}
+#packs > h3 { grid-column: 1 / -1; color: var(--gold); }
+#packs > .pack-card {
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid #5b5548;
+  border-radius: 5px;
+  background: linear-gradient(145deg, #252832, #191c25 70%);
+  box-shadow: inset 0 0 0 1px #0d0e13, inset 0 1px 0 #ffffff0d;
+  overflow-wrap: anywhere;
+}
+.pack-card .pack-title {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+.pack-card p { margin: 0 0 8px; }
+.pack-card .dialog-actions { gap: 6px; margin-top: 10px; }
+.pack-card .dialog-actions button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #303541, #1d212b);
+  color: var(--text);
+  font-size: .86rem;
+}
+.pack-card .dialog-actions button:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#library > [data-act="import"],
+#library > [data-act="back"] {
+  grid-row: 3;
+  align-self: center;
+  justify-self: end;
+  width: auto;
+  min-height: 40px;
+  padding: 7px 14px;
+  border: 1px solid #756749;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #303541, #1d212b);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px #0d0e13;
+  font-size: .9rem;
+}
+#library > [data-act="import"] { grid-column: 2; }
+#library > [data-act="back"] { grid-column: 3; }
+#library > [data-act="import"]:hover:not(:disabled),
+#library > [data-act="back"]:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+@media (max-width: 650px) {
+  #dialog {
+    width: calc(100% - 16px);
+    max-height: 88vh;
+    max-height: 88dvh;
+    padding: 14px;
+  }
+  #dialog textarea { min-height: 100px; max-height: 40vh; max-height: 40dvh; }
+  #dialog .dialog-actions button,
+  #dialog .town-content button { flex: 1 1 140px; }
+  #library {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 14px;
+    gap: 12px;
+  }
+  #packs { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  #packs > .pack-card { padding: 12px; }
+  #library > [data-act="import"] { grid-column: 1; justify-self: stretch; }
+  #library > [data-act="back"] { grid-column: 2; justify-self: stretch; }
+  #library > [data-act="import"],
+  #library > [data-act="back"] { width: 100%; padding: 7px 10px; }
+}
+
+@media (max-height: 500px) {
+  #dialog { max-height: 92vh; max-height: 92dvh; padding: 12px; }
+  #dialog textarea { max-height: 35vh; max-height: 35dvh; }
+  #library { padding: 10px; gap: 8px; }
+  #library > .screen-heading { font-size: clamp(1.4rem, 5vw, 2rem); }
+  #packs { gap: 10px; }
+  #packs > .pack-card { padding: 10px; }
+}

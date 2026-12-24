@@ -581,7 +581,8 @@ const Play = (() => {
         await showDefeat();
         return;
       }
-      if (result.type === 'chest') await openChest(result);
+      if (result.type === 'service') await Town.visit(result.service);
+      else if (result.type === 'chest') await openChest(result);
       else if (result.type === 'text') await readEvent(result);
       else if (result.type === 'trap') {
         const hurt = Adventure.spring(result.trap), lines = hurtLines(hurt, result.trap);
