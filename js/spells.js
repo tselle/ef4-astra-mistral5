@@ -80,12 +80,15 @@ const Spells = (() => {
     if (typeof Game !== 'undefined' && Game && typeof Game.hero === 'function') return Game.hero(f.hero);
     return null;
   };
+  let itemContext = null;
   const level = hero => {
+    if (itemContext && itemContext.hero === hero) return itemContext.level;
     const n = Math.max(1, num(hero && hero.lvl, 1));
     if (hero && hero.cls === 'P') return Math.max(1, Math.min(9, n - 8));
     return n;
   };
   const casterLevel = f => {
+    if (itemContext && itemContext.f === f) return itemContext.level;
     const h = heroOf(f);
     if (h) return level(h);
     if (f && f.cls) return level(f);
@@ -103,12 +106,14 @@ const Spells = (() => {
     return h && h.mem ? h.mem : null;
   };
   const copies = (f, id) => {
+    if (itemContext && itemContext.f === f && itemContext.id === id) return 1;
     if (!f) return 0;
     if (f.side === 'foe') return Math.floor(num(f.casts && f.casts[id]));
     const book = memoryBook(f, id);
     return Math.floor(num(book && book[id]));
   };
   const useCopy = (f, id) => {
+    if (itemContext && itemContext.f === f && itemContext.id === id) return;
     if (f.side === 'foe') {
       if (!f.casts) f.casts = {};
       f.casts[id] = Math.max(0, copies(f, id) - 1);
@@ -121,6 +126,88 @@ const Spells = (() => {
     if (!hero.mem) hero.mem = {};
     hero.mem[id] = Math.max(0, Math.floor(num(hero.mem[id])) - 1);
   };
+
+  function definitionOf(ref) {
+    try { return typeof item === 'function' ? item(ref) : null; } catch (e) { return null; }
+  }
+
+  function spellOf(id) {
+    try { return typeof CORE !== 'undefined' && CORE.SPELLS ? CORE.SPELLS[id] || null : null; }
+    catch (e) { return null; }
+  }
+
+  function chargeCount(ref) {
+    const parts = String(ref || '').split('#'), n = Number(parts[1]);
+    if (parts.length > 1 && Number.isFinite(n)) return Math.max(0, Math.floor(n));
+    const definition = definitionOf(ref);
+    return Math.max(0, Math.floor(num(definition && definition.charges)));
+  }
+
+  function itemSpells(ref) {
+    const definition = definitionOf(ref), ids = [];
+    if (!definition) return ids;
+    if (definition.t === 'x' && definition.spell && spellOf(definition.spell)) ids.push(definition.spell);
+    if (definition.t === 'd' && definition.use && definition.use.k === 'cast') {
+      for (const id of Array.isArray(definition.use.spells) ? definition.use.spells : []) {
+        if (spellOf(id) && !ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  function scrollClass(hero, spell) {
+    return !!hero && !!spell && hero.cls === spell.c;
+  }
+
+  function scrollLevel(spell) {
+    return Math.max(6, Math.floor(num(spell && spell.l, 1)));
+  }
+
+  function itemLevel(definition, spell) {
+    if (!definition || !spell) return 0;
+    if (definition.t === 'x') return scrollLevel(spell);
+    return Math.max(1, Math.floor(num(definition.use && definition.use.lvl, 1)));
+  }
+
+  function itemAnswer(hero, ref, id, campOnly = false) {
+    const definition = definitionOf(ref), spell = spellOf(id);
+    if (!hero || !definition || !spell) return no('That item or spell is not available.');
+    if (hero.dead || num(hero.hp, 0) <= -10) return no('This hero is dead.');
+    if (!itemSpells(ref).includes(id)) return no('That item does not contain that spell.');
+    if (definition.t === 'x') {
+      if (!scrollClass(hero, spell, id)) return no('Only a mage or cleric can read that scroll.');
+    } else if (definition.t === 'd') {
+      if (definition.only && !String(definition.only).includes(hero.cls)) return no('This device is for another class.');
+      if (chargeCount(ref) <= 0) return no('The device has no charges left.');
+    } else return no('That item cannot cast a spell.');
+    if (campOnly && (!spell.camp || definition.t === 'd' && definition.use && definition.use.camp === false)) {
+      return no('Only spells with camp can be used outside battle.');
+    }
+    return { ok: true, definition, spell, level: itemLevel(definition, spell) };
+  }
+
+  function itemIndex(hero, ref, index) {
+    const pack = hero && Array.isArray(hero.inv) ? hero.inv : null;
+    if (!pack) return -1;
+    const at = index === undefined || index === null ? pack.indexOf(ref) : Number(index);
+    return Number.isInteger(at) && at >= 0 && at < pack.length && pack[at] === ref ? at : -1;
+  }
+
+  function consumeItem(hero, ref, index) {
+    const at = itemIndex(hero, ref, index), definition = definitionOf(ref);
+    if (at < 0 || !definition) return no('Choose the item from the pack again.');
+    if (definition.t === 'x') {
+      hero.inv.splice(at, 1);
+      return { ok: true };
+    }
+    if (definition.t !== 'd') return no('That item cannot be used.');
+    const left = chargeCount(ref) - 1;
+    if (left <= 0) hero.inv.splice(at, 1);
+    else hero.inv[at] = String(ref).split('#')[0] + '#' + left;
+    return { ok: true };
+  }
+
+  const itemHero = f => heroOf(f) || (f && (!f.side || Array.isArray(f.inv)) ? f : null);
   const onBoard = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT;
   const at = (x, y, side, down) => fighters().find(f => {
     if (f.x !== x || f.y !== y || (side && f.side !== side)) return false;
@@ -218,6 +305,19 @@ const Spells = (() => {
       if (!target) return no(spell.tgt === 'enemy' ? 'Choose a foe on that square.' : 'Choose a friend on that square.');
       if (spell.tgt === 'enemy' && !targetable(f, target)) return no('That fighter is invisible and cannot be aimed at.');
       if (distance(f, target) > num(spell.range)) return no('That target is out of range.');
+      if (spell.multi && spell.tgt === 'enemy') {
+        if (effect.sizes && !effect.sizes.includes(target.size)) return no('That creature is too large to hold.');
+        const candidates = fighters().filter(other => active(other) && other.side !== f.side && targetable(f, other) &&
+          distance(f, other) <= num(spell.range) && (!effect.sizes || effect.sizes.includes(other.size)));
+        candidates.sort((a, b) => squareDistance(a, target) - squareDistance(b, target) ||
+          distance(f, a) - distance(f, b) || String(a.id).localeCompare(String(b.id)));
+        const on = [target], limit = Math.max(1, Math.floor(num(spell.multi, 1)));
+        for (const other of candidates) {
+          if (on.length >= limit) break;
+          if (!on.includes(other)) on.push(other);
+        }
+        return { ok: true, on };
+      }
       return { ok: true, on: [target] };
     }
     if (spell.tgt === 'area') {
@@ -332,14 +432,16 @@ const Spells = (() => {
   }
 
   function applyHold(f, targets, effect) {
-    const rounds = 2 * casterLevel(f);
+    const rounds = 2 * casterLevel(f), modifier = targets.length === 1 ? num(effect.save) : 0;
     return targets.map(target => {
       if (effect.sizes && !effect.sizes.includes(target.size)) return result(target, 0, 0, 'That creature is too large to hold.');
       if (immune(target, 'hold')) return result(target, 0, 0, 'Immune to hold.');
       if (statusOf(target).free) return result(target, 0, 0, 'Free action prevents the hold.');
       if (resisted(target)) return result(target, 0, 0, 'Magic resistance prevented the hold.');
-      const roll = Rules.d(20);
-      if (saved(roll, saveNeed(target, 0, effect.save))) return result(target, 0, 0, 'Saved.');
+      if (effect.save !== false) {
+        const roll = Rules.d(20);
+        if (saved(roll, saveNeed(target, 0, modifier))) return result(target, 0, 0, 'Saved.');
+      }
       setStatus(target, 'held', Math.max(num(statusOf(target).held), rounds));
       return result(target, 0, 0, 'Held.');
     });
@@ -536,6 +638,24 @@ const Spells = (() => {
     return { ok: true, on: apply(f, id, aimed.on, context) };
   }
 
+  function castItem(f, ref, id, x, y, index) {
+    const hero = itemHero(f), answer = itemAnswer(hero, ref, id, false), at = itemIndex(hero, ref, index);
+    if (!answer.ok) return answer;
+    if (at < 0 || !battle() || !f || f.side !== 'party') return no('That item cannot be used in battle.');
+    const previous = itemContext;
+    itemContext = { f, id, level: answer.level };
+    let result = null;
+    try { result = cast(f, id, x, y); }
+    catch (e) { result = no('That spell could not be cast.'); }
+    finally { itemContext = previous; }
+    if (!result || !result.ok) return result || no('That spell could not be cast.');
+    const spent = consumeItem(hero, ref, at);
+    if (!spent.ok) return spent;
+    result.item = ref;
+    result.level = answer.level;
+    return result;
+  }
+
   function pathHasFriend(f, target) {
     const length = Math.max(1, distance(f, target));
     const squares = lineSquares(f, target.x, target.y, length), seen = new Set(squares.map(p => key(p[0], p[1])));
@@ -679,6 +799,27 @@ const Spells = (() => {
     }
     if (effect.kind === 'cure') return { ok: true, on: applyCure([target], effect) };
     return no('Not in camp.');
+  }
+
+  function campItem(hero, ref, id, target, index) {
+    const answer = itemAnswer(hero, ref, id, true), at = itemIndex(hero, ref, index);
+    if (!answer.ok) return answer;
+    if (at < 0 || !target) return no('Choose a companion for the spell.');
+    const caster = Object.assign({}, hero, {
+      lvl: answer.level, mem: Object.assign({}, hero.mem || {}, { [id]: 1 })
+    });
+    const previous = itemContext;
+    itemContext = { hero: caster, level: answer.level };
+    let result = null;
+    try { result = api.camp(caster, id, target); }
+    catch (e) { result = no('That spell could not be cast.'); }
+    finally { itemContext = previous; }
+    if (!result || !result.ok) return result || no('That spell could not be cast.');
+    const spent = consumeItem(hero, ref, at);
+    if (!spent.ok) return spent;
+    result.item = ref;
+    result.level = answer.level;
+    return result;
   }
 
   /* Open a locked door from the exploration UI, spending one prepared copy. */
@@ -861,7 +1002,8 @@ const Spells = (() => {
     applyCloud, cloudRounds, applyDispel, applyKill, applyPower, applyCure, powerLimit,
     save, saveRoll, saveNeed, killOnSave, byHp, hitPoints, endStatus, endConditions, clearPoison,
     cureBlind, removePara, healCures, addCloud, cloudsAt, removeCloud, cloud, dispel, foesOnField, setStatus, statusOf,
-    hurt, heal, result, copies, useCopy, useHeroCopy, casterLevel, hitDice, lineSquares, inCone, immune, resisted
+    hurt, heal, result, copies, useCopy, useHeroCopy, casterLevel, hitDice, lineSquares, inCone, immune, resisted,
+    itemSpells, itemAnswer, itemLevel, scrollLevel, consumeItem, castItem, campItem
   });
   return api;
 })();

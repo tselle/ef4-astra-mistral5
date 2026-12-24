@@ -287,13 +287,29 @@ const Sheet = (() => {
     return '';
   }
 
-  function campIds(definition) {
+  function scrollAllowed(hero, spell) {
+    return !!hero && !!spell && hero.cls === spell.c;
+  }
+
+  function campIds(hero, ref, definition) {
+    if (!definition) return [];
     if (definition.t === 'x') {
       const spell = CORE.SPELLS[definition.spell];
-      return spell && spell.camp ? [definition.spell] : [];
+      if (!spell || !spell.camp) return [];
+      if (typeof Spells !== 'undefined' && Spells && typeof Spells.itemAnswer === 'function') {
+        return Spells.itemAnswer(hero, ref, definition.spell, true).ok ? [definition.spell] : [];
+      }
+      return scrollAllowed(hero, spell, definition.spell) ? [definition.spell] : [];
     }
     if (definition.t !== 'd' || !definition.use || definition.use.k !== 'cast' || definition.use.camp === false) return [];
-    return array(definition.use.spells).filter(id => CORE.SPELLS[id] && CORE.SPELLS[id].camp);
+    return array(definition.use.spells).filter(id => {
+      const spell = CORE.SPELLS[id];
+      if (!spell || !spell.camp) return false;
+      if (typeof Spells !== 'undefined' && Spells && typeof Spells.itemAnswer === 'function') {
+        return Spells.itemAnswer(hero, ref, id, true).ok;
+      }
+      return true;
+    });
   }
 
   function useReason(hero, ref, definition) {
@@ -301,8 +317,15 @@ const Sheet = (() => {
     if (dead(hero)) return 'This hero is dead.';
     if (definition.t === 'p') return definition.use ? '' : 'This potion has no use.';
     if (definition.t === 'd' || definition.t === 'x') {
-      if (!campIds(definition).length) return 'Only spells with camp can be used outside battle.';
+      const allowed = Rules.canUse(hero, ref);
+      if (!allowed.ok) return allowed.why;
+      if (definition.t === 'x') {
+        const spell = CORE.SPELLS[definition.spell];
+        if (!spell) return 'This scroll has no spell to cast.';
+        if (!scrollAllowed(hero, spell, definition.spell)) return 'Only a mage or cleric can read that scroll.';
+      }
       if (definition.t === 'd' && chargesLeft(ref) <= 0) return 'The device has no charges left.';
+      if (!campIds(hero, ref, definition).length) return 'Only spells with camp can be used outside battle.';
       return '';
     }
     return 'This item cannot be used here.';
@@ -441,6 +464,33 @@ const Sheet = (() => {
         row.append(controls);
         levelSection.append(row);
       }
+    }
+  }
+
+  function drawScrollDevices(parent, session, hero) {
+    const entries = array(hero.inv).map((ref, index) => ({ ref, index, definition: item(ref) })).filter(entry => {
+      const definition = entry.definition;
+      return definition && (definition.t === 'x' && definition.spell || definition.t === 'd' && definition.use &&
+        definition.use.k === 'cast');
+    });
+    if (!entries.length) return;
+    const list = section(parent, 'Scrolls and devices', 'sheet-scroll-devices');
+    for (const entry of entries) {
+      const ref = entry.ref, definition = entry.definition, index = entry.index;
+      const row = make('article', '', { class: 'sheet-scroll-item', 'data-index': String(index), 'data-item': ref });
+      let name = definition.name || String(ref);
+      if (definition.t === 'd') name += ' · ' + chargesLeft(ref) + ' charges';
+      row.append(make('h4', name, { class: 'sheet-item-name' }));
+      const ids = definition.t === 'x' ? [definition.spell] : array(definition.use.spells);
+      const spells = ids.map(id => CORE.SPELLS[id] && CORE.SPELLS[id].name).filter(Boolean).join(', ');
+      const description = (definition.desc || 'No description.') + (spells ? ' Spells: ' + spells + '.' : '');
+      row.append(make('p', description, { class: 'sheet-description' }));
+      const controls = make('div', '', { class: 'sheet-controls' });
+      actionButton(session, controls, 'Cast', 'cast-item', () => useItem(session, index), {
+        why: useReason(hero, ref, definition), data: { index, item: ref }
+      });
+      row.append(controls);
+      list.append(row);
     }
   }
 
@@ -620,7 +670,7 @@ const Sheet = (() => {
     if (definition.t === 'p') return usePotion(session, hero, index, ref, definition);
     if (definition.t !== 'd' && definition.t !== 'x') return refuse(session, 'This item cannot be used here.');
     if (dead(hero)) return refuse(session, 'This hero is dead.');
-    const ids = campIds(definition);
+    const ids = campIds(hero, ref, definition);
     if (!ids.length) return refuse(session, 'Only spells with camp can be used outside battle.');
     if (definition.t === 'd' && chargesLeft(ref) <= 0) return refuse(session, 'The device has no charges left.');
     let id;
@@ -636,24 +686,32 @@ const Sheet = (() => {
     if (typeof Spells === 'undefined' || !Spells || typeof Spells.camp !== 'function') {
       return refuse(session, 'That spell cannot be cast here.');
     }
-    const caster = Object.assign({}, hero, {
-      lvl: definition.t === 'd' && num(definition.use.lvl) > 0 ? num(definition.use.lvl) : num(hero.lvl),
-      mem: Object.assign({}, hero.mem || {}, { [id]: 1 })
-    });
     let answer;
-    try {
-      answer = Spells.camp(caster, id, target);
-    } catch (error) {
-      return refuse(session, error && error.message ? error.message : 'That spell could not be cast.');
+    if (typeof Spells.campItem === 'function') {
+      try {
+        answer = Spells.campItem(hero, ref, id, target, index);
+      } catch (error) {
+        return refuse(session, error && error.message ? error.message : 'That spell could not be cast.');
+      }
+    } else {
+      const spell = CORE.SPELLS[id], level = definition.t === 'x' ? Math.max(6, num(spell.l, 1)) :
+        Math.max(1, num(definition.use.lvl, num(hero.lvl, 1)));
+      const caster = Object.assign({}, hero, { lvl: level, mem: Object.assign({}, hero.mem || {}, { [id]: 1 }) });
+      try {
+        answer = Spells.camp(caster, id, target);
+      } catch (error) {
+        return refuse(session, error && error.message ? error.message : 'That spell could not be cast.');
+      }
+      if (answer && answer.ok) {
+        if (definition.t === 'x') hero.inv.splice(index, 1);
+        else {
+          const left = chargesLeft(ref) - 1;
+          if (left <= 0) hero.inv.splice(index, 1);
+          else hero.inv[index] = String(ref).split('#')[0] + '#' + left;
+        }
+      }
     }
     if (!answer || answer.ok === false) return refuse(session, answer && answer.why ? answer.why : 'That spell could not be cast.');
-    if (definition.t === 'x') {
-      hero.inv.splice(index, 1);
-    } else {
-      const left = chargesLeft(ref) - 1;
-      if (left <= 0) hero.inv.splice(index, 1);
-      else hero.inv[index] = String(ref).includes('#') ? String(ref).split('#')[0] + '#' + left : ref + '#' + left;
-    }
     commit(session, heroName(hero) + ' uses ' + itemName(ref) + ' to cast ' + CORE.SPELLS[id].name + ' on ' + heroName(target) + '.');
   }
 
@@ -764,6 +822,7 @@ const Sheet = (() => {
     drawEquipment(content, session, hero);
     drawPack(content, session, hero);
     drawSpells(content, session, hero);
+    drawScrollDevices(content, session, hero);
     drawOrder(content, session, hero);
     const actions = make('div', '', { class: 'dialog-actions sheet-actions' });
     actions.append(makeButton(session, 'Export', 'export', () => exportHero(session)));

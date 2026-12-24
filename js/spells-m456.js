@@ -87,7 +87,7 @@
   Object.assign(Spells.TABLE, {
     stoneskin: { kind: 'status', apply: applyStoneskin },
     fear: { kind: 'harm', element: 'fear', apply: applyFear },
-    holdmonster: { kind: 'hold', status: 'held' },
+    holdmonster: { kind: 'hold', status: 'held', save: false },
     cloudkill: { kind: 'cloud', rounds: 3, damage: '4d6', save: 0, saveIndex: 0, threshold: 20 },
     chain: { kind: 'harm', element: 'lightning', apply: applyChain },
     disintegrate: { kind: 'kill', saveIndex: 0 },

@@ -67,26 +67,29 @@
     });
   }
 
-  /* Delay the persistent poison clock as well as clearing the battle condition. */
+  /* Hold the poison clock without immediately curing the battle condition. */
   function delayPoison(target, delay) {
     if (!target) return false;
     const h = heroRecord(target), record = h || (!target.side ? target : null);
     const had = !!(target.poisoned || target.poison || record && record.poison);
-    if (target.side && typeof Spells.clearPoison === 'function') {
-      Spells.clearPoison(target, delay);
+    const when = had && delay > 0 && typeof G !== 'undefined' && G ? num(G.time) + delay : null;
+    if (target.side) {
+      /* A delayed marker keeps neutralize and the next slow-poison cast distinct. */
+      target.poisoned = false;
+      target.poison = when ? { at: when } : null;
+      const status = Spells.statusOf(target);
+      delete status.poison;
+      if (when) status.poisoned = { at: when };
+      else delete status.poisoned;
     } else {
       if (Object.prototype.hasOwnProperty.call(target, 'poisoned')) target.poisoned = false;
-      target.poison = null;
-      if (target.status && typeof Spells.endStatus === 'function') Spells.endStatus(target, ['poison', 'poisoned']);
-      else if (target.status) {
+      target.poison = when ? { at: when } : null;
+      if (target.status) {
         delete target.status.poison;
         delete target.status.poisoned;
       }
     }
-    if (record) {
-      if (had && delay > 0 && typeof G !== 'undefined' && G) record.poison = { at: num(G.time) + delay };
-      else record.poison = null;
-    }
+    if (record) record.poison = when ? { at: when } : null;
     return had;
   }
 
