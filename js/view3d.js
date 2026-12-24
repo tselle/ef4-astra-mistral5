@@ -289,47 +289,102 @@ const View = (() => {
     rect(t, 0, 62, TEX, 2, [ 30, 28, 25], 0.8);
   }
 
+  function serviceIcon(t, service, x, y, c) {
+    const dark = [45, 35, 28];
+    if (service === 'inn' || service === 'tavern') {
+      rect(t, x - 5, y - 5, 8, 10, dark);
+      rect(t, x - 4, y - 4, 6, 8, c);
+      line(t, x + 3, y - 3, x + 6, y - 3, dark, 2);
+      line(t, x + 6, y - 3, x + 6, y + 3, dark, 2);
+      line(t, x + 3, y + 3, x + 6, y + 3, dark, 2);
+      if (service === 'tavern') {
+        ellipse(t, x - 1, y - 7, 2, 2, c);
+        ellipse(t, x + 3, y - 7, 2, 2, c);
+      }
+    } else if (service === 'store') {
+      ellipse(t, x, y, 6, 6, dark);
+      ellipse(t, x, y, 4, 4, c);
+      line(t, x, y - 4, x, y + 4, dark, 1);
+    } else if (service === 'temple') {
+      poly(t, [[x, y - 7], [x + 5, y + 5], [x, y + 2], [x - 5, y + 5]], c);
+      line(t, x, y - 9, x, y - 7, c, 1);
+      line(t, x - 7, y - 3, x - 5, y - 2, c, 1);
+      line(t, x + 5, y - 2, x + 7, y - 3, c, 1);
+    } else if (service === 'hall') {
+      poly(t, [[x - 6, y + 5], [x - 6, y - 4], [x - 2, y], [x, y - 7], [x + 2, y], [x + 6, y - 4], [x + 6, y + 5]], c);
+      line(t, x - 5, y + 3, x + 5, y + 3, dark, 1);
+    } else if (service === 'training') {
+      line(t, x - 6, y + 6, x + 5, y - 6, dark, 3);
+      line(t, x - 6, y + 6, x + 5, y - 6, c, 1);
+      line(t, x + 6, y + 6, x - 5, y - 6, dark, 3);
+      line(t, x + 6, y + 6, x - 5, y - 6, c, 1);
+    } else if (service === 'armory') {
+      poly(t, [[x - 6, y - 6], [x + 6, y - 6], [x + 5, y + 2], [x, y + 7], [x - 5, y + 2]], c);
+      line(t, x, y - 5, x, y + 4, dark, 1);
+      line(t, x - 4, y - 1, x + 4, y - 1, dark, 1);
+    } else if (service === 'apothecary') {
+      poly(t, [[x - 2, y - 7], [x + 2, y - 7], [x + 2, y - 2], [x + 6, y + 6], [x - 6, y + 6], [x - 2, y - 2]], c);
+      line(t, x - 3, y - 7, x + 3, y - 7, dark, 2);
+      ellipse(t, x + 1, y + 2, 2, 2, dark);
+    } else {
+      poly(t, [[x, y - 7], [x + 6, y], [x, y + 7], [x - 6, y]], c);
+      line(t, x, y - 5, x, y + 5, dark, 1);
+    }
+  }
+
+  function lantern(t, x, y) {
+    ellipse(t, x, y + 5, 8, 10, [255, 174, 70], 0.12);
+    line(t, x, y - 4, x, y, [60, 45, 30], 1);
+    rect(t, x - 4, y, 9, 11, [45, 35, 28]);
+    rect(t, x - 3, y + 2, 7, 7, [255, 190, 70]);
+    rect(t, x - 1, y + 3, 3, 5, [255, 239, 171]);
+    line(t, x - 5, y, x + 5, y, [126, 91, 48], 1);
+    line(t, x - 5, y + 11, x + 5, y + 11, [126, 91, 48], 1);
+  }
+
   function stoneHouse(t, key) {
     const parts = key.split(':'), digit = parts[1] || 'B', service = parts[2] || '';
-    const seed = textHash(key);
+    const seed = textHash(key), entrance = /^[1-9]$/.test(digit);
     blocks(t, [119, 116, 103], seed, 32, 16);
     const accents = {
-      inn: [192, 126, 60], store: [154, 127, 70], temple: [218, 184, 90], hall: [177, 142, 60],
-      training: [154, 90, 60], armory: [139, 145, 151], apothecary: [124, 157, 125], tavern: [190, 120, 60]
+      inn: [255, 174, 72], store: [239, 207, 91], temple: [255, 224, 128], hall: [255, 193, 79],
+      training: [255, 121, 82], armory: [169, 211, 229], apothecary: [137, 229, 163], tavern: [255, 145, 65]
     };
-    const accent = accents[service] || [184, 145,  70];
-    rect(t, 20, 7, 25, 15, [ 40, 34, 28]);
-    rect(t, 22, 9, 21, 11, shade(accent, 0.82));
-    line(t, 23, 10, 41, 10, shade(accent, 1.35), 1, 0.8);
-    if (/^[1-9]$/.test(digit)) number(t, digit, 31, 11, 2, [255, 229, 166]);
-    else {
-      rect(t, 29, 12, 8, 6, [ 90,  60, 35]);
-      line(t, 37, 13, 40, 13, [ 90,  60, 35], 2);
-      line(t, 29, 12, 29, 18, [ 60,  40, 27], 1);
-    }
-    rect(t, 0, 51, TEX, 13, [ 70, 70, 65], 0.8);
+    const accent = accents[service] || [238, 190, 90];
+    rect(t, 0, 51, TEX, 13, [70, 70, 65], 0.8);
     for (let x = 0; x < TEX; x += 16) {
-      line(t, x, 51, x + 3, 64, [ 40, 41, 39], 1, 0.75);
+      line(t, x, 51, x + 3, 64, [40, 41, 39], 1, 0.75);
       line(t, x + 2, 54, x + 13, 54, [145, 141, 126], 1, 0.45);
     }
-    rect(t, 22, 28, 21, 36, [ 40, 29, 21]);
-    rect(t, 24, 31, 17, 33, [112,  70, 42]);
-    for (let x = 25; x < 41; x += 4) {
-      line(t, x, 32, x, 63, [70, 45, 28], 1, 0.7);
+    for (const x of [5, 46]) {
+      rect(t, x - 2, 13, 17, 19, [50, 38, 27]);
+      rect(t, x, 15, 13, 15, [244, 183, 80]);
+      rect(t, x + 5, 15, 2, 15, [70, 49, 31]);
+      rect(t, x, 21, 13, 2, [70, 49, 31]);
+      line(t, x - 1, 14, x + 14, 14, [255, 221, 148], 1, 0.75);
+      line(t, x + 1, 29, x + 12, 29, [40, 35, 30], 1, 0.7);
     }
-    rect(t, 23, 37, 19, 3, [ 50,  50, 48]);
-    rect(t, 23, 53, 19, 3, [ 50,  50, 48]);
-    ellipse(t, 38, 47, 1.5, 1.5, [218, 184, 108]);
-    for (const x of [7, 46]) {
-      rect(t, x - 2, 14, 17, 18, [ 50, 38, 27]);
-      rect(t, x, 16, 13, 14, [244, 183,  80]);
-      rect(t, x + 5, 16, 2, 14, [ 70, 49, 31]);
-      rect(t, x, 22, 13, 2, [ 70, 49, 31]);
-      line(t, x - 1, 15, x + 14, 15, [255, 221, 148], 1, 0.75);
+    if (entrance) {
+      rect(t, 18, 5, 29, 20, [35, 31, 27]);
+      rect(t, 20, 7, 25, 16, shade(accent, 0.48));
+      line(t, 20, 7, 44, 7, shade(accent, 1.25), 1);
+      line(t, 20, 22, 44, 22, shade(accent, 1.25), 1);
+      serviceIcon(t, service, 27, 15, accent);
+      number(t, digit, 35, 10, 2, [255, 244, 190]);
+      rect(t, 20, 27, 25, 37, [50, 38, 27]);
+      rect(t, 22, 30, 21, 34, [112, 70, 42]);
+      for (let x = 25; x < 41; x += 4) line(t, x, 31, x, 63, [70, 45, 28], 1, 0.7);
+      rect(t, 21, 28, 23, 3, [70, 70, 65]);
+      rect(t, 23, 38, 19, 3, [50, 50, 48]);
+      rect(t, 23, 54, 19, 3, [50, 50, 48]);
+      ellipse(t, 38, 48, 1.5, 1.5, [230, 194, 108]);
+      lantern(t, 17, 29);
+      lantern(t, 47, 29);
+    } else {
+      line(t, 27, 38, 36, 43, [60, 59, 54], 1, 0.55);
+      line(t, 36, 43, 33, 49, [60, 59, 54], 1, 0.55);
     }
-    rect(t, 18, 26, 29, 4, [ 60, 43, 28]);
-    line(t, 20, 27, 45, 27, [139, 105,  60], 1, 0.8);
-    rect(t, 0, 62, TEX, 2, [ 30, 29, 26], 0.85);
+    rect(t, 0, 62, TEX, 2, [30, 29, 26], 0.85);
   }
 
   function door(t, locked) {
@@ -579,6 +634,21 @@ const View = (() => {
     writeRGB(data, index, r, g, b);
   }
 
+  function houseLetter(letter) {
+    return letter === 'H' || letter === 'B' || /^[1-9]$/.test(letter);
+  }
+
+  function paintRoof(data, index, column, row, u, distance, face, roofTop, wallHeight) {
+    const course = Math.max(2, wallHeight * 0.045);
+    const band = Math.floor((row + 0.5 - roofTop) / course);
+    const slate = shade([62, 70, 84], 0.82 + hash(column, band, 941) * 0.28);
+    const light = fog(distance) * face * 0.9;
+    writeRGB(data, index, slate[0] * light, slate[1] * light, slate[2] * light);
+    if (row + 0.5 - roofTop < 2 || Math.abs(u - 0.5) > 0.46) {
+      writeRGB(data, index, slate[0] * light * 1.18, slate[1] * light * 1.18, slate[2] * light * 1.18);
+    }
+  }
+
   function paintColumn(data, width, height, column, rayX, rayY, eyeX, eyeY, cast, m, viewAngle) {
     const middle = height / 2, distance = Math.max(0.0001, cast.distance);
     const wallHeight = height / distance, top = middle - wallHeight / 2, bottom = middle + wallHeight / 2;
@@ -589,6 +659,9 @@ const View = (() => {
     const tx = clamp(Math.floor(u * TEX), 0, TEX - 1), face = cast.side === 0 ? 1.07 : 0.86;
     const ceilingTex = texture(m.ceiling || 'ceiling');
     const sky = m.outdoor ? skyColumn(width, height, rayX, rayY, viewAngle) : null;
+    const roof = m.outdoor && houseLetter(cast.letter);
+    const roofHeight = wallHeight * (0.16 + 0.20 * (1 - Math.abs(u - 0.5) * 2));
+    const roofTop = roof ? top - roofHeight : Infinity;
     for (let row = 0; row < height; row++) {
       const y = row + 0.5, index = row * width + column;
       if (y >= top && y <= bottom) {
@@ -604,13 +677,22 @@ const View = (() => {
         const floor = texture(floorKey(letter, m));
         writeTexture(data, index, floor, Math.floor(px * TEX), Math.floor(py * TEX), fog(d));
       } else if (sky) {
-        paintSky(data, index, column, row, width, height, sky);
+        if (y >= roofTop) paintRoof(data, index, column, row, u, distance, face, roofTop, wallHeight);
+        else paintSky(data, index, column, row, width, height, sky);
       } else {
         const d = height / Math.max(0.5, height - 2 * y);
         const px = eyeX + rayX * d, py = eyeY + rayY * d;
         writeTexture(data, index, ceilingTex, Math.floor(px * TEX), Math.floor(py * TEX), fog(d) * 0.72);
       }
     }
+  }
+
+  function sizeProp(fig, feet, width) {
+    /* Heights are feet; widths are fractions of one ten-foot square. */
+    fig.tall = feet;
+    fig.width = width;
+    fig.artWidth = 1000 * width / feet;
+    fig.shadow = false;
   }
 
   function propFigure(x, y, kind, extra) {
@@ -620,13 +702,13 @@ const View = (() => {
       fig.tall = 12 + hash(x, y, 42) * 5;
       fig.colors = { main: '#3f6138', second: '#6b4a2e' };
     } else if (kind === 'fountain') {
-      fig.tall = 3.4;
+      sizeProp(fig, 6.5, 0.9);
       fig.colors = { main: '#8b8b80', second: '#4c817e' };
     } else if (kind === 'stairs') {
-      fig.tall = 1.1;
+      sizeProp(fig, 8, 0.7);
       fig.colors = { main: '#8a8578', second: '#3e3b37' };
     } else if (kind === 'chest') {
-      fig.tall = 1.15;
+      sizeProp(fig, 3.6, 0.5);
       fig.colors = { main: '#8a5a32', second: '#b08a45' };
     } else if (kind === 'sacks') {
       fig.tall = 1.1;
@@ -690,13 +772,15 @@ const View = (() => {
     return out;
   }
 
-  function compositeFigure(image, fig, centerX, feetY, tall, depth, wallDistances) {
+  function compositeFigure(image, fig, centerX, feetY, tall, depth, wallDistances, projectedWidth) {
     if (typeof document === 'undefined' || !isFinite(tall) || tall <= 0) return;
     const width = image.width, height = image.height, shape = String(fig.shape || 'humanoid');
     let wide = 1.15;
     if (shape === 'bird' || shape === 'hydra' || shape === 'dragon') wide = 1.75;
     else if (['quadruped', 'centipede', 'spider', 'insect', 'serpent', 'worm'].includes(shape)) wide = 1.35;
-    const uw = Math.max(24, tall * wide), margin = Math.max(10, tall * 0.12), uh = tall + margin * 2;
+    const hasWidth = isFinite(projectedWidth) && projectedWidth > 0;
+    const uw = hasWidth ? projectedWidth : Math.max(24, tall * wide);
+    const margin = Math.max(10, tall * 0.12), uh = tall + margin * 2;
     const scale = Math.min(1, 900 / uw, 900 / uh);
     const sw = Math.max(8, Math.ceil(uw * scale)), sh = Math.max(8, Math.ceil(uh * scale));
     const canvas = document.createElement('canvas');
@@ -761,14 +845,16 @@ const View = (() => {
       if (depth < 0.2) continue;
       const across = (fy * dirX - fx * dirY) / depth / FOV;
       const centerX = width / 2 * (1 + across);
-      const tall = height / depth * num(f.fig.tall, 6) / 10;
+      const square = height / depth;
+      const tall = square * num(f.fig.tall, 6) / 10;
+      const projectedWidth = f.fig.shape === 'object' ? num(f.fig.width, 0) * square : 0;
       if (tall < 2) continue;
       const feetY = height / 2 + height / (2 * depth);
-      placed.push({ fig: f.fig, centerX, feetY, tall, depth, order: i });
+      placed.push({ fig: f.fig, centerX, feetY, tall, depth, projectedWidth, order: i });
     }
     placed.sort((a, b) => b.depth - a.depth || a.order - b.order);
     for (const p of placed) {
-      compositeFigure(image, p.fig, p.centerX, p.feetY, p.tall, p.depth, wallDistances);
+      compositeFigure(image, p.fig, p.centerX, p.feetY, p.tall, p.depth, wallDistances, p.projectedWidth);
     }
     pen.putImageData(image, 0, 0);
   }
@@ -1212,6 +1298,153 @@ const View = (() => {
     }
   }
 
+  function artHalf(fig) {
+    let width = num(fig.artWidth, 0), feet = num(fig.tall, 10);
+    if (!width && num(fig.width, 0) > 0 && feet > 0) width = 1000 * num(fig.width, 0) / feet;
+    if (!width && fig.kind === 'chest') width = 138.8889;
+    if (!width && fig.kind === 'stairs') width = 87.5;
+    if (!width && fig.kind === 'fountain') width = 138.4615;
+    return Math.max(20, (width || 100) / 2);
+  }
+
+  function archPoints(half, bottom, spring, rise) {
+    const points = [[-half, bottom], [-half, spring]];
+    for (let i = 0; i <= 12; i++) {
+      const a = Math.PI - i * Math.PI / 12;
+      points.push([Math.cos(a) * half, spring - Math.sin(a) * rise]);
+    }
+    points.push([half, bottom]);
+    return points;
+  }
+
+  function drawChest(pen, fig, main, second) {
+    const half = artHalf(fig), dark = [42, 29, 22], brass = second;
+    penPoly(pen, [[-half, 0], [-half * 0.82, -5], [half * 0.82, -5], [half, 0]], 'rgba(0,0,0,.38)');
+    penPoly(pen, [[-half, -38], [half, -38], [half * 0.88, 0], [-half * 0.88, 0]], penGradient(pen, -half, -38, half, 0, main), null);
+    for (let i = -4; i <= 4; i++) {
+      const x = i * half / 5;
+      penLine(pen, x, -35, x * 0.9, -3, penColor(main, i % 2 ? 0.62 : 0.78), 1);
+    }
+    const dome = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI - i * Math.PI / 16;
+      dome.push([Math.cos(a) * half, -38 - Math.sin(a) * 62]);
+    }
+    penPoly(pen, dome, penGradient(pen, -half, -100, half, -38, main), null);
+    rectPen(pen, -half, -41, half * 2, 7, penColor(brass, 0.72));
+    penLine(pen, -half + 1, -41, half - 1, -41, penColor(dark), 1);
+    for (const x of [-half * 0.64, 0, half * 0.64]) {
+      const q = clamp(x / half, -1, 1), top = -38 - 62 * Math.sqrt(Math.max(0, 1 - q * q));
+      penLine(pen, x, top + 3, x, -34, penColor(dark, 0.9), 5);
+      penLine(pen, x, top + 4, x, -35, penColor(brass, 1.1), 3);
+      penLine(pen, x - 1, top + 5, x - 1, -36, penColor([245, 207, 119], 1, 0.65), 1);
+    }
+    for (const y of [-29, -9]) {
+      rectPen(pen, -half * 0.9, y - 2, half * 1.8, 5, penColor(dark));
+      rectPen(pen, -half * 0.88, y - 1, half * 1.76, 3, penColor(brass));
+      penLine(pen, -half * 0.84, y - 1, half * 0.84, y - 1, penColor([246, 211, 126], 1, 0.7), 1);
+    }
+    for (const x of [-half * 0.72, half * 0.72]) {
+      rectPen(pen, x - 2, -34, 4, 32, penColor(dark));
+      rectPen(pen, x - 1, -33, 2, 30, penColor(brass, 0.9));
+    }
+    rectPen(pen, -10, -33, 20, 25, penColor(dark));
+    rectPen(pen, -8, -31, 16, 21, penColor(brass, 1.08));
+    penEllipse(pen, 0, -34, 7, 8, null, penColor(brass, 1.15), 2);
+    penEllipse(pen, 0, -22, 3, 4, penColor(dark));
+    penLine(pen, 0, -20, 0, -15, penColor(dark), 2);
+    for (const x of [-half * 0.72, half * 0.72]) {
+      for (const y of [-29, -9]) penEllipse(pen, x, y, 1.4, 1.4, penColor([248, 216, 137]));
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = -half * 0.8 + hash(i, 4, 733) * half * 1.6;
+      const y = -31 + hash(i, 5, 733) * 25;
+      penLine(pen, x, y, x + 3 + hash(i, 6, 733) * 5, y + 1, penColor(main, 0.48), 1);
+    }
+    if (fig.prop === 'coins') {
+      for (let i = 0; i < 7; i++) {
+        penEllipse(pen, -half * 0.65 + i * half * 0.2, -2 - i % 2 * 2, 3, 1.5, penColor([229, 188, 72]));
+      }
+    }
+  }
+
+  function drawStairs(pen, fig, main, second) {
+    const half = artHalf(fig), descending = fig.direction === '>', dark = [25, 27, 28];
+    const archHalf = half * 0.78, innerHalf = archHalf * 0.68;
+    const riser = descending ? [20, 22, 24] : second;
+    penPoly(pen, [[-half, 0], [-half * 0.86, -5], [half * 0.86, -5], [half, 0]], 'rgba(0,0,0,.42)');
+    penPoly(pen, archPoints(archHalf, -48, -76, 24), penGradient(pen, -archHalf, -100, archHalf, -48, main), null);
+    const opening = descending ? [9, 13, 18] : [238, 177, 82];
+    penPoly(pen, archPoints(innerHalf, -48, -75, 19), penColor(opening, descending ? 1 : 1.08), penColor(dark), 1);
+    if (descending) {
+      penEllipse(pen, 0, -54, innerHalf * 0.9, 9, [5, 9, 13]);
+      penEllipse(pen, 0, -57, innerHalf * 0.58, 5, [2, 5, 9]);
+    } else {
+      penEllipse(pen, 0, -73, innerHalf * 0.9, 18, 'rgba(255,196,92,.22)');
+      penPoly(pen, [[-innerHalf, -48], [innerHalf, -48], [innerHalf * 0.8, -41], [-innerHalf * 0.8, -41]], [255, 215, 137]);
+      penLine(pen, -innerHalf * 0.55, -88, -innerHalf * 0.55, -51, [255, 231, 166], 2);
+      penLine(pen, innerHalf * 0.55, -88, innerHalf * 0.55, -51, [255, 231, 166], 2);
+    }
+    const left = [[-half, 0], [-half, -80], [-archHalf - 2, -96], [-archHalf + 5, -88], [-half + 9, -8]];
+    const right = [[half, 0], [half, -80], [archHalf + 2, -96], [archHalf - 5, -88], [half - 9, -8]];
+    penPoly(pen, left, penGradient(pen, -half, -96, -archHalf, 0, main), null);
+    penPoly(pen, right, penGradient(pen, archHalf, -96, half, 0, main), null);
+    penLine(pen, -half + 2, -80, -archHalf - 2, -96, penColor(main, 1.28), 3);
+    penLine(pen, half - 2, -80, archHalf + 2, -96, penColor(main, 1.28), 3);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const y = -12 - i * 14, f = -y / 96;
+        const outer = side * (half + (archHalf + 2 - half) * f);
+        const inner = side * ((half - 9) + (archHalf - 5 - (half - 9)) * f);
+        penLine(pen, outer, y, inner, y - 2, penColor(dark, 0.75), 1);
+      }
+      const crackX = side * half * 0.82;
+      penLine(pen, crackX, -20, crackX - side * 4, -29, penColor(dark, 0.8), 1);
+      penLine(pen, crackX - side * 4, -29, crackX - side * 1, -35, penColor(dark, 0.8), 1);
+    }
+    for (let i = 5; i >= 0; i--) {
+      const y = -i * 9, w = half - 8 - i * 3.2;
+      const tread = descending ? shade(main, 0.92 - i * 0.09) : shade(main, 1.18 - i * 0.035);
+      const riserLight = descending ? 0.95 - i * 0.1 : 0.82;
+      penPoly(pen, [[-w, y], [w, y], [w - 1, y - 8], [-w + 1, y - 8]], penColor(riser, riserLight), null);
+      penPoly(pen, [[-w + 1, y - 8], [w - 1, y - 8], [w - 3, y - 12], [-w + 3, y - 12]], penColor(tread), penColor(dark, 0.8), 1);
+      penLine(pen, -w + 2, y - 8, w - 2, y - 8, penColor(main, 1.35), 1);
+      const chip = (hash(i, 2, 919) - 0.5) * w * 1.4;
+      penPoly(pen, [[chip - 2, y - 8], [chip + 2, y - 8], [chip, y - 5]], penColor(dark), 0.8);
+    }
+  }
+
+  function drawFountain(pen, fig, main, second) {
+    const half = artHalf(fig), stone = main, water = second, foam = [199, 244, 235], dark = [44, 52, 52];
+    penPoly(pen, [[-half, 0], [-half * 0.86, -5], [half * 0.86, -5], [half, 0]], 'rgba(0,0,0,.35)');
+    penEllipse(pen, 0, -13, half, 13, penGradient(pen, -half, -26, half, 0, stone), null);
+    penEllipse(pen, 0, -16, half * 0.86, 9, penColor(stone, 0.72), penColor(dark), 1);
+    penEllipse(pen, 0, -17, half * 0.77, 6.5, penGradient(pen, -half * .7, -24, half * .7, -10, water), penColor([183, 232, 220], 0.8), 1);
+    penPoly(pen, [[-9, -17], [9, -17], [6, -58], [-6, -58]], penGradient(pen, -9, -58, 9, -17, stone), penColor(dark), 1);
+    penLine(pen, -4, -21, -3, -53, penColor(stone, 1.3), 2);
+    penEllipse(pen, 0, -58, half * 0.52, 9, penGradient(pen, -half * 0.5, -67, half * 0.5, -49, stone), penColor(dark), 2);
+    penEllipse(pen, 0, -60, half * 0.43, 5.5, penColor(water, 1.18), penColor(foam, 0.8), 1);
+    penLine(pen, 0, -60, 0, -90, penColor(water, 1.25, 0.85), 4);
+    penLine(pen, -2, -61, -4, -89, penColor(foam, 1, 0.8), 1.5);
+    penEllipse(pen, 0, -94, 4, 6, penColor(foam, 1, 0.85));
+    for (const side of [-1, 1]) {
+      penLine(pen, side * half * 0.42, -58, side * half * 0.65, -35, penColor(water, 1.15, 0.75), 2);
+      penLine(pen, side * half * 0.65, -35, side * half * 0.72, -18, penColor(foam, 1, 0.7), 1.5);
+      penEllipse(pen, side * half * 0.68, -34, 2, 3, penColor(foam, 1, 0.75));
+    }
+    for (let i = 0; i < 18; i++) {
+      const a = hash(i, 2, 551) * Math.PI * 2, rx = half * (0.2 + hash(i, 3, 551) * 0.55);
+      const x = Math.cos(a) * rx, y = -17 + Math.sin(a) * 4;
+      penLine(pen, x - 2, y, x + 2, y - 1, penColor(foam, 1, 0.8), 1);
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = -half * 0.34 + hash(i, 7, 552) * half * 0.68;
+      penEllipse(pen, x, -60 + hash(i, 8, 552) * 2, 1.5, 1, penColor(foam, 1, 0.85));
+    }
+    penLine(pen, -half * 0.86, -13, -half * 0.55, -10, penColor(stone, 1.35), 2);
+    penLine(pen, half * 0.55, -10, half * 0.86, -13, penColor(stone, 0.65), 2);
+  }
+
   function drawObject(pen, fig, main, second) {
     const kind = String(fig.kind || 'crate');
     if (kind === 'tree' || kind === 'plant') {
@@ -1219,38 +1452,15 @@ const View = (() => {
       return;
     }
     if (kind === 'fountain') {
-      penEllipse(pen, 0, -8, 38, 11, penGradient(pen, -38, -19, 38, 3, main), penColor(main, 0.42), 1);
-      penEllipse(pen, 0, -10, 29, 7, penColor(second, 1.1), penColor(second, 0.55), 1);
-      penEllipse(pen, 0, -11, 22, 4, penColor([137, 190, 184], 1.15, 0.75));
-      penPoly(pen, [[-7, -10], [7, -10], [5, - 50], [-5, - 50]], penGradient(pen, -7, -50, 7, -10, main), penColor(main, 0.42), 1);
-      penEllipse(pen, 0, - 50, 22, 7, penColor(main, 1.12), penColor(main, 0.42), 1);
-      penEllipse(pen, 0, -52, 16, 4, penColor(second, 1.2));
-      penLine(pen, -13, -52, -20, - 20, penColor([157, 205, 198], 1.1, 0.65), 2);
-      penLine(pen, 13, -52, 20, - 20, penColor([157, 205, 198], 1.1, 0.65), 2);
+      drawFountain(pen, fig, main, second);
       return;
     }
     if (kind === 'stairs') {
-      for (let i = 0; i < 5; i++) {
-        const y = -i * 17, w = 34 - i * 4;
-        penPoly(pen, [[-w, y], [w, y], [w - 4, y - 8], [-w + 4, y - 8]], penColor(main, 1.05 - i * 0.06), penColor(main, 0.42), 1);
-        penPoly(pen, [[-w, y], [w, y], [w, y + 7], [-w, y + 7]], penColor(second, 0.85), penColor(second, 0.4), 1);
-        penLine(pen, -w + 4, y - 7, w - 4, y - 7, penColor(main, 1.3), 1);
-      }
+      drawStairs(pen, fig, main, second);
       return;
     }
     if (kind === 'chest') {
-      penPoly(pen, [[-30, -35], [30, -35], [26, 0], [-26, 0]], penGradient(pen, -30, -35, 26, 0, main), penColor(main, 0.4), 1);
-      penEllipse(pen, 0, -35, 30, 12, penGradient(pen, -30, -47, 30, -23, main), penColor(main, 0.4), 1);
-      rectPen(pen, -25, -34, 50, 5, penColor(second));
-      rectPen(pen, -25, -12, 50, 5, penColor(second));
-      rectPen(pen, -4, -43, 8, 40, penColor(second, 0.9));
-      penEllipse(pen, 0, -25, 4, 5, penColor([218, 177,  90]), penColor([ 90,  60,  30], 0.7), 1);
-      penLine(pen, -24, -31, 24, -31, penColor(main, 1.25), 1);
-      if (fig.prop === 'coins') {
-        for (let i = 0; i < 7; i++) {
-          penEllipse(pen, -20 + i * 6, -2 - i % 2 * 3, 3, 1.5, penColor([221, 180, 70]));
-        }
-      }
+      drawChest(pen, fig, main, second);
       return;
     }
     if (kind === 'barrel' || kind === 'barrels') {
@@ -1313,7 +1523,8 @@ const View = (() => {
     pen.scale(tall / 100, tall / 100);
     pen.lineJoin = 'round';
     pen.lineCap = 'round';
-    penEllipse(pen, 0, 2, 30, 5, 'rgba(0,0,0,.25)');
+    const customObject = shape === 'object' && ['chest', 'stairs', 'fountain'].includes(fig.kind);
+    if (fig.shadow !== false && !customObject) penEllipse(pen, 0, 2, 30, 5, 'rgba(0,0,0,.25)');
     if (shape === 'humanoid' || shape === 'human' || shape === 'two legs' || shape === 'twolegs') drawHumanoid(pen, fig, main, second);
     else if (shape === 'quadruped' || shape === 'animal' || shape === 'four legs' || shape === 'fourlegs') {
       drawQuadruped(pen, fig, main, second);
