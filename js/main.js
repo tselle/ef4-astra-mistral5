@@ -17,6 +17,7 @@ if (typeof Create === 'undefined') {
 }
 
 Exchange.install(SAGA_FILE, true);
+for (const file of Generate.bands()) Exchange.install(file, true);
 const brokenPacks = Exchange.loadLibrary();
 const ACTIONS = {};
 
